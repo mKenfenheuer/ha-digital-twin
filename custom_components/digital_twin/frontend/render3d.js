@@ -509,7 +509,7 @@ export class Twin3D {
               planes.push(plane);
             }
           }
-          this._roofClips.push({ poly: offsetPolygon(r.points, r.overhang ?? 40), baseAbs: (l.elevation || 0) + baseCm, planes, mats: new Map() });
+          this._roofClips.push({ el: r, poly: offsetPolygon(r.points, r.overhang ?? 40), baseAbs: (l.elevation || 0) + baseCm, planes, mats: new Map() });
         }
       }
     }
@@ -829,7 +829,18 @@ export class Twin3D {
   _roofClipFor(level, wall, H) {
     const top = (level.elevation || 0) + H;
     const mid = [(wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2];
-    return (this._roofClips || []).find((r) => top > r.baseAbs + 1 && pointInPolygon(mid, r.poly)) || null;
+    // Where roofs overlap (main roof and cross gable), the highest roof at this spot counts.
+    let best = null;
+    let bestH = -Infinity;
+    for (const r of this._roofClips || []) {
+      if (top <= r.baseAbs + 1 || !pointInPolygon(mid, r.poly)) continue;
+      const h = r.baseAbs + roofHeightAt(r.el, mid);
+      if (h > bestH) {
+        bestH = h;
+        best = r;
+      }
+    }
+    return best;
   }
 
   _clipMat(roofClip, base) {

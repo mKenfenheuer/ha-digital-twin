@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "digital_twin"
 # Keep in sync with manifest.json; used to bust the browser cache.
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 STORAGE_KEY = DOMAIN
 STORAGE_VERSION = 1

@@ -567,7 +567,8 @@ export function offsetPolygon(pts, d) {
     const n2 = [e2[1] * ccw, -e2[0] * ccw];
     const m = unit([n1[0] + n2[0], n1[1] + n2[1]]);
     const cos = m[0] * n1[0] + m[1] * n1[1] || 1;
-    const k = Math.min(d / cos, d * 3);
+    // Mitre length, limited to 3× the distance (works for outward and inward offsets).
+    const k = Math.sign(d) * Math.min(Math.abs(d / cos), Math.abs(d) * 3);
     return [p[0] + m[0] * k, p[1] + m[1] * k];
   });
 }
