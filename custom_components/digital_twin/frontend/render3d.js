@@ -63,20 +63,40 @@ const SHAPE_STYLE = {
 
 const HVAC = { heat: 0xf97316, cool: 0x38bdf8, fan: 0xe2e8f0 };
 
+/**
+ * White texture whose transparency is computed per pixel. Canvas gradients are
+ * avoided on purpose: Safari dithers them, and WebGL amplifies that noise in
+ * nearly transparent pixels into coloured speckles.
+ */
+function alphaTexture(w, h, alphaAt) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d");
+  const img = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(255 * Math.max(0, Math.min(1, alphaAt(x, y))));
+    }
+  }
+  g.putImageData(img, 0, 0);
+  // Pure white with integer alpha survives the browser's premultiply/un-premultiply exactly.
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 let glowTexture = null;
 function getGlowTexture() {
   if (glowTexture) return glowTexture;
-  const c = document.createElement("canvas");
-  c.width = c.height = 128;
-  const g = c.getContext("2d");
-  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grd.addColorStop(0, "rgba(255,255,255,1)");
-  grd.addColorStop(0.25, "rgba(255,255,255,0.55)");
-  grd.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 128, 128);
-  glowTexture = new THREE.CanvasTexture(c);
-  glowTexture.colorSpace = THREE.SRGBColorSpace;
+  glowTexture = alphaTexture(128, 128, (x, y) => {
+    const r = Math.hypot(x - 63.5, y - 63.5) / 64;
+    if (r >= 1) return 0;
+    // Bright core, soft falloff (as the former gradient stops 1 / 0.55 / 0).
+    return r < 0.25 ? 1 - (r / 0.25) * 0.45 : 0.55 * Math.pow(1 - (r - 0.25) / 0.75, 2);
+  });
   return glowTexture;
 }
 
@@ -1816,11 +1836,6 @@ export class Twin3D {
     g.clearRect(0, 0, 128, 128);
     g.save();
     g.translate(64, 64);
-    const halo = g.createRadialGradient(0, 0, 40, 0, 0, 64);
-    halo.addColorStop(0, "rgba(200,215,255,0.35)");
-    halo.addColorStop(1, "rgba(200,215,255,0)");
-    g.fillStyle = halo;
-    g.fillRect(-64, -64, 128, 128);
     g.fillStyle = "rgba(70,80,105,0.85)";
     g.beginPath();
     g.arc(0, 0, 40, 0, Math.PI * 2);
@@ -1934,25 +1949,21 @@ export class Twin3D {
     this.rain.visible = this.flakes.visible = false;
     this._drops = Array.from({ length: N }, () => ({ x: Math.random(), y: Math.random(), z: Math.random(), w: Math.random() * 6 }));
     // Clouds: soft sprites drifting with the wind.
-    const c = document.createElement("canvas");
-    c.width = 256;
-    c.height = 128;
-    const g = c.getContext("2d");
-    for (let i = 0; i < 14; i++) {
-      const x = 40 + Math.random() * 176;
-      const y = 50 + Math.random() * 40;
-      const r = 26 + Math.random() * 30;
-      const grd = g.createRadialGradient(x, y, 0, x, y, r);
-      grd.addColorStop(0, "rgba(255,255,255,0.85)");
-      grd.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = grd;
-      g.fillRect(0, 0, 256, 128);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
+    const blobs = Array.from({ length: 14 }, () => ({ x: 40 + Math.random() * 176, y: 50 + Math.random() * 40, r: 26 + Math.random() * 30 }));
+    const tex = alphaTexture(256, 128, (x, y) => {
+      // Union of soft blobs ("source-over" of the former gradients).
+      let keep = 1;
+      for (const b of blobs) {
+        const d = Math.hypot(x - b.x, y - b.y) / b.r;
+        if (d < 1) keep *= 1 - 0.85 * (1 - d);
+      }
+      return 1 - keep;
+    });
     this.clouds = new THREE.Group();
     for (let i = 0; i < 14; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0 }));
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0 })
+      );
       sp.userData = { u: Math.random(), v: Math.random(), h: Math.random() };
       this.clouds.add(sp);
     }
