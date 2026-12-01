@@ -1,0 +1,123 @@
+# Digital Twin for Home Assistant
+
+Digital Twin adds a sidebar panel to Home Assistant. You draw your floors, roof, garage and garden there, place your devices, and then watch the house live in 2D and 3D.
+
+- Doors and windows open when their contact sensors open. Roller shutters (Rollläden), external venetian blinds (Raffstore/Jalousien, including slat tilt), awnings (Markisen), curtains and garage doors move with their cover position.
+- Lamps glow in their real colour and brightness. In 3D they light the room.
+- Rooms are coloured by temperature, humidity, heating, cooling or presence. Floors can be parquet, laminate, tiles, natural stone, marble, carpet or concrete.
+- Radiators show heat; underfloor heating loops glow and flow while heating or cooling.
+- Air conditioners blow, radiators send out heat, fans spin, cameras show their field of view, sprinklers spray.
+- PV modules lie on the roof and light up with production. Battery, inverter, wallbox, heat pump, grid connection, gas and water meters show their values.
+- Supply lines for electricity, PV, battery, gas, water, heating, waste water and data show the flow and its direction. They run underground, on the surface or as an overhead line on poles, and connect automatically to matching devices and poles.
+- Sun and moon are placed from `sun.sun` and the home location, including the moon phase. The sun lights the day, moonlight the night, both with shadows; lamps cast light through windows and doors.
+- Weather from a `weather.*` entity: clouds, rain, snow (snow lies only on roofs, lawn, trees and hedges), hail, fog, thunderstorms and wind.
+
+The panel follows the Home Assistant UI. It uses the app toolbar, view tabs, Material Design Icons, `ha-form` with the entity, area and floor selectors, the theme and state colours, the more-info dialog and HA's notifications. Light and dark themes work without extra settings.
+
+## Installation
+
+### HACS
+
+1. In HACS, open *Custom repositories* and add this repository as type *Integration*.
+2. Install **Digital Twin** and restart Home Assistant.
+3. Go to *Settings → Devices & services → Add integration → Digital Twin*.
+
+### Manual
+
+Copy `custom_components/digital_twin` into your `config/custom_components/` folder, restart Home Assistant and add the integration as above.
+
+The integration needs Home Assistant 2024.8 or newer. The sidebar title, icon and whether only administrators may open the panel can be changed in the integration options.
+
+## Getting started
+
+Open **Digital Twin** in the sidebar and choose **Edit** (administrators only). You can:
+
+- start with an empty floor,
+- create one level per Home Assistant floor with *Use my Home Assistant floors*, or
+- load the demo house to try everything out.
+
+All levels share one coordinate system in centimetres. Draw the garage, the roof and the garden in the same place as the house, so that everything lines up in 3D. Use the level's *elevation* to stack it (for example ground floor 0 cm, upper floor 290 cm, roof 580 cm). A garden level slightly below 0 (for example −5 cm) avoids flickering with the house floor.
+
+### Tools
+
+| Tool | Use |
+| --- | --- |
+| Select | Select, move, edit corners (drag the small dots on edges to add corners). |
+| Wall | Click corner by corner; double-click, Enter or Esc to stop. Walls snap to the grid, to 90° and to existing corners. Shift turns snapping off. |
+| Room | Drag a rectangle; walls are added automatically. |
+| Polygon | Click the corners of an irregular room. |
+| Door / Window | Click on a wall. Drag them along the wall later. |
+| Device | Click to place, then pick the entity. |
+| Garden | Lawn, beds, hedges, paths, terrace, driveway, pool, stairs, carport, furniture. |
+| Tree, Roof, Text | Trees, roofs (gable, hip, shed, flat), labels. |
+| PV | Draw the PV area on the roof. The first edge you draw sets the module rows (usually the eaves). |
+| Line | Supply lines: electricity, PV, battery, gas, water, heating, waste water, data. Negative height means underground. |
+
+Keyboard: `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Y` redo, `Ctrl/Cmd+S` save, `Ctrl/Cmd+D` duplicate, `Del` delete, arrow keys nudge (Shift: 10×). Tool keys: `V` select, `W` wall, `R` room, `P` polygon, `D` door, `N` window, `E` device, `G` garden, `T` tree, `O` roof, `S` PV, `L` line.
+
+### Rooms and areas
+
+Link a room to a Home Assistant area. The temperature, humidity, climate and presence sensors of that area are then used automatically; you can override each one. *Rooms from areas* creates a room for every area of the level's HA floor. *Place area devices* puts all devices of the area into the room. On a device, *Move to area* sets the device's HA area to the room it stands in.
+
+### Tracing an existing plan
+
+Put a scan or an architect's drawing into `/config/www/` and set it as the level's tracing image (`/local/plan.png`). Set its real width in metres and draw on top of it.
+
+### Energy
+
+- **PV array**: power sensor of the array and the module peak power. The panel lays out the modules and shows production as a share of the array's peak power. On flat roofs use *Rack tilt*.
+- **Devices**: *Shown as* battery storage, PV inverter, grid connection, electricity/gas/water meter, EV charger, heat pump or hot-water tank. Batteries take the charge level as entity plus an optional power sensor.
+- **Lines**: pick a flow sensor (power, flow rate or on/off). Positive values flow in drawing direction; *Reverse direction* flips it.
+- **Energy summary**: in *Edit → Site settings → Energy summary*, choose the sensors for solar, grid, battery, home, gas and water. The values appear as a card in the plan and 3D views.
+
+### Covers, heating and floors
+
+- **Windows and doors**: add a cover entity and choose the type (roller shutter, external venetian blind, awning, curtain). Venetian blinds use `current_tilt_position`; awnings extend when open.
+- **Rooms**: choose the floor material, and switch on *Underfloor heating* to draw the heating loop. It glows while the room's climate entity heats or cools.
+- **Radiators and heat pumps** are devices; heating pipes are lines of the type *Heating / hot water*.
+
+### Sky and weather
+
+The sun and moon use the home location from *Settings → System → General*. North on the plan is set in *Edit → Site settings → North direction*. The weather entity is chosen there as well; without a choice, the first `weather.*` entity is used. Weather effects can be switched off.
+
+### Live views
+
+- **Plan**: one level at a time, with the garden or another level shown below. The palette button switches the room colouring.
+- **3D**: rotate with one finger or the left mouse button, pan with two fingers or the right button, zoom with the wheel or a pinch. Show only the levels up to a chosen floor, pull the levels apart, or hide the roof. The *height cut* slices the house horizontally from the top down: through the roof (rooms under the roof stay visible), then storey by storey. Doors, windows and shutters are cut, not shortened, so their state stays correct.
+- Tapping a lamp or switch toggles it; other devices open Home Assistant's details dialog. A long press always opens the details dialog. You can change this per device.
+- Labels that would overlap are hidden. Room names have priority over values.
+
+## Data
+
+The layout is stored in `.storage/digital_twin` and is part of every Home Assistant backup. *Edit → More → Export / Import layout* saves and loads it as JSON. If two people edit at once, the second save asks before overwriting.
+
+## Development
+
+```bash
+# Preview without Home Assistant: a simulated instance with the demo house
+python3 -m http.server 8765
+open "http://127.0.0.1:8765/dev/index.html?demo=1&sim=1"   # also: view=3d|edit, dark=1, night=1
+
+# Backend tests
+pip install pytest-homeassistant-custom-component
+pytest
+
+# Rebuild the bundled three.js after using new THREE.* classes in render3d.js
+scripts/build-vendor.sh
+```
+
+The frontend is plain JavaScript modules without a build step:
+
+| File | Content |
+| --- | --- |
+| `digital-twin-panel.js` | Panel element, views, editor, menus, dialogs |
+| `render2d.js` | SVG plan: walls, openings, rooms, garden, PV, lines, effects |
+| `render3d.js` | three.js scene: geometry, animations, lights, sun, labels |
+| `glyphs.js` | Device states, icons and effects |
+| `inspector.js` | `ha-form` schemas for the property panel |
+| `model.js` | Data model, geometry, entity helpers |
+
+## Licences
+
+- [three.js](https://threejs.org) (MIT), bundled in `frontend/vendor/three.js`.
+- [Material Design Icons](https://pictogrammers.com/library/mdi/) (Pictogrammers Free License), in `frontend/icons.js`.

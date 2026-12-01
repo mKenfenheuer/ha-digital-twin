@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Digital Twin – preview</title>
+<style>
+  /* A subset of Home Assistant's default theme variables. */
+  html, body { margin: 0; height: 100%; }
+  body {
+    --primary-color: #009ac7; --text-primary-color: #fff; --primary-text-color: #141414; --secondary-text-color: #5e5e5e;
+    --primary-background-color: #fafafa; --secondary-background-color: #f2f1ee; --card-background-color: #fff; --divider-color: rgba(0,0,0,.12);
+    --app-header-background-color: #009ac7; --app-header-text-color: #fff; --error-color: #db4437; --state-icon-color: #44739e;
+    --state-active-color: #ff9800; --state-climate-heat-color: #ff8100; --state-climate-cool-color: #2b9af9;
+    font-family: Roboto, "Noto Sans", system-ui, sans-serif;
+  }
+  body.dark {
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --primary-background-color: #111111; --secondary-background-color: #1a1a1a;
+    --card-background-color: #1c1c1c; --divider-color: rgba(225,225,225,.12); --app-header-background-color: #101e24; --state-icon-color: #6f9ccc;
+  }
+  #snack { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #323232; color: #fff; padding: 14px 18px; border-radius: 4px; font: 14px Roboto, sans-serif; display: none; z-index: 9; }
+</style>
+</head>
+<body>
+<script>
+  // Runs before the panel module, so the stored view is picked up on start.
+  const q0 = new URLSearchParams(location.search);
+  if (q0.get("view")) localStorage.setItem("digital-twin:view", JSON.stringify(q0.get("view")));
+  localStorage.removeItem("digital-twin:level");
+</script>
+<digital-twin-panel></digital-twin-panel>
+<div id="snack"></div>
+<script type="module">
+  // Simulated Home Assistant for developing the panel without a real instance.
+  // Query parameters: demo=1 (load the demo house), sim=1 (random state changes),
+  // dark=1, view=plan|3d|edit, night=1, weather=<HA condition>, wind=<km/h>.
+  import "../custom_components/digital_twin/frontend/digital-twin-panel.js";
+  import { buildDemo } from "../custom_components/digital_twin/frontend/demo.js";
+
+  const q = new URLSearchParams(location.search);
+  if (q.get("dark")) document.body.classList.add("dark");
+
+  const now = () => new Date().toISOString();
+  const S = (entity_id, state, attributes = {}) => ({ entity_id, state, attributes: { friendly_name: entity_id.split(".")[1].replace(/_/g, " "), ...attributes }, last_changed: now(), last_updated: now() });
+
+  const list = [
+    S("sun.sun", q.get("night") ? "below_horizon" : "above_horizon", { elevation: q.get("night") ? -12 : 38, azimuth: 160 }),
+    S("light.living_room", "on", { brightness: 230, color_temp_kelvin: 2700 }),
+    S("light.living_floor_lamp", "on", { brightness: 140, rgb_color: [255, 120, 200] }),
+    S("light.kitchen", "on", { brightness: 255, color_temp_kelvin: 4000 }),
+    S("light.kitchen_led", "on", { brightness: 200, rgb_color: [80, 160, 255] }),
+    S("light.hallway", "off"), S("light.office", "on", { brightness: 180 }), S("light.bathroom", "off"),
+    S("light.bedroom", "off"), S("light.kids_room", "on", { brightness: 120, rgb_color: [255, 200, 90] }), S("light.study", "off"),
+    S("light.garage", "off"), S("light.garden", "on", { brightness: 200, color_temp_kelvin: 2400 }),
+    S("climate.living_room", "heat", { hvac_action: "heating", current_temperature: 21.4, temperature: 22, hvac_modes: ["off", "heat"] }),
+    S("climate.office_ac", "cool", { hvac_action: "cooling", current_temperature: 25.1, temperature: 22, hvac_modes: ["off", "cool", "heat", "fan_only"] }),
+    S("climate.bathroom", "heat", { hvac_action: "heating", current_temperature: 23.2, temperature: 24, hvac_modes: ["off", "heat"] }),
+    S("climate.bedroom_ac", "off", { hvac_action: "off", current_temperature: 19.5, hvac_modes: ["off", "cool"] }),
+    S("climate.study", "heat", { hvac_action: "idle", current_temperature: 20.8, hvac_modes: ["off", "heat"] }),
+    S("sensor.living_temperature", "21.4", { device_class: "temperature", unit_of_measurement: "°C" }),
+    S("sensor.kitchen_temperature", "22.8", { device_class: "temperature", unit_of_measurement: "°C" }),
+    S("sensor.office_temperature", "25.1", { device_class: "temperature", unit_of_measurement: "°C" }),
+    S("sensor.bath_temperature", "23.2", { device_class: "temperature", unit_of_measurement: "°C" }),
+    S("sensor.bath_humidity", "68", { device_class: "humidity", unit_of_measurement: "%" }),
+    S("sensor.bedroom_temperature", "18.2", { device_class: "temperature", unit_of_measurement: "°C" }),
+    S("sensor.kids_temperature", "20.1", { device_class: "temperature", unit_of_measurement: "°C" }),
+    S("sensor.study_temperature", "20.8", { device_class: "temperature", unit_of_measurement: "°C" }),
+    S("sensor.upper_bath_humidity", "55", { device_class: "humidity", unit_of_measurement: "%" }),
+    S("sensor.pool_temperature", "24.5", { device_class: "temperature", unit_of_measurement: "°C" }),
+    S("sensor.solar_power", "3412", { device_class: "power", unit_of_measurement: "W" }),
+    S("binary_sensor.front_door", "off", { device_class: "door" }),
+    S("binary_sensor.terrace_door", "on", { device_class: "door" }),
+    S("binary_sensor.living_door", "on", { device_class: "door" }),
+    S("binary_sensor.bedroom_door", "off", { device_class: "door" }),
+    S("binary_sensor.kitchen_window", "on", { device_class: "window" }),
+    S("binary_sensor.living_window", "off", { device_class: "window" }),
+    S("binary_sensor.bath_window", "on", { device_class: "window" }),
+    S("binary_sensor.bedroom_window", "on", { device_class: "window" }),
+    S("binary_sensor.kids_window", "off", { device_class: "window" }),
+    S("binary_sensor.hall_motion", "on", { device_class: "motion" }),
+    S("binary_sensor.kitchen_smoke", "off", { device_class: "smoke" }),
+    S("binary_sensor.washer_leak", "off", { device_class: "moisture" }),
+    S("cover.kitchen_blind", "open", { current_position: 40, current_tilt_position: 30 }),
+    S("cover.terrace_awning", "open", { current_position: 80 }),
+    S("cover.study_curtain", "open", { current_position: 30 }),
+    S("cover.living_blind", "open", { current_position: 100 }),
+    S("cover.bedroom_shutter", "closed", { current_position: 0 }),
+    S("cover.kids_shutter", "open", { current_position: 20, current_tilt_position: 60 }),
+    S("cover.garage_door", "open", { current_position: 70, device_class: "garage" }),
+    S("lock.front_door", "locked"),
+    S("media_player.living_tv", "on", { device_class: "tv" }),
+    S("media_player.living_speaker", "playing"),
+    S("camera.front_door", "streaming"),
+    S("fan.bathroom", "on"),
+    S("switch.garden_sprinkler", "on"),
+    S("vacuum.mower", "cleaning"),
+    S("sensor.pv_power", "5120", { device_class: "power", unit_of_measurement: "W" }),
+    S("sensor.pv_garage_power", "1.4", { device_class: "power", unit_of_measurement: "kW" }),
+    S("sensor.inverter_power", "6520", { device_class: "power", unit_of_measurement: "W" }),
+    S("sensor.grid_power", "-1850", { device_class: "power", unit_of_measurement: "W" }),
+    S("sensor.home_power", "1470", { device_class: "power", unit_of_measurement: "W" }),
+    S("sensor.battery_soc", "78", { device_class: "battery", unit_of_measurement: "%" }),
+    S("sensor.battery_power", "3200", { device_class: "power", unit_of_measurement: "W" }),
+    S("sensor.wallbox_power", "0", { device_class: "power", unit_of_measurement: "W" }),
+    S("sensor.gas_flow", "0.42", { device_class: "gas", unit_of_measurement: "m³/h" }),
+    S("sensor.water_flow", "6.5", { unit_of_measurement: "L/min" }),
+    S("weather.home", q.get("weather") || "partlycloudy", { temperature: q.get("weather") === "snowy" ? -2 : 14, temperature_unit: "°C", wind_speed: Number(q.get("wind") || 18), wind_speed_unit: "km/h", wind_bearing: 250, humidity: 71 }),
+    S("climate.heat_pump", "heat", { hvac_action: "heating", current_temperature: 45, hvac_modes: ["off", "heat"] }),
+  ];
+
+  const areas = {
+    living_room: { area_id: "living_room", name: "Living room", floor_id: "ground" },
+    kitchen: { area_id: "kitchen", name: "Kitchen", floor_id: "ground" },
+    office: { area_id: "office", name: "Office", floor_id: "ground" },
+    bedroom: { area_id: "bedroom", name: "Bedroom", floor_id: "upper" },
+    garden: { area_id: "garden", name: "Garden", floor_id: null },
+  };
+  const floors = {
+    ground: { floor_id: "ground", name: "Ground floor", level: 0 },
+    upper: { floor_id: "upper", name: "Upper floor", level: 1 },
+  };
+
+  let states = Object.fromEntries(list.map((s) => [s.entity_id, s]));
+  const entities = Object.fromEntries(list.map((s) => [s.entity_id, { entity_id: s.entity_id, area_id: s.entity_id.includes("kitchen") ? "kitchen" : s.entity_id.includes("living") ? "living_room" : null }]));
+  let stored = q.get("demo") ? { ...buildDemo(), revision: 1 } : JSON.parse(localStorage.getItem("dt-preview-config") || "null") || { revision: 0, settings: {}, levels: [] };
+  const subs = new Set();
+  const panel = document.querySelector("digital-twin-panel");
+
+  function snack(msg) {
+    const el = document.getElementById("snack");
+    el.textContent = msg;
+    el.style.display = "block";
+    clearTimeout(snack.t);
+    snack.t = setTimeout(() => (el.style.display = "none"), 3000);
+  }
+  window.addEventListener("hass-notification", (e) => snack(e.detail.message));
+  window.addEventListener("hass-more-info", (e) => snack(`More info: ${e.detail.entityId}`));
+
+  function setState(eid, state, attrs = {}) {
+    const old = states[eid];
+    states = { ...states, [eid]: { ...old, state, attributes: { ...old.attributes, ...attrs }, last_updated: now() } };
+    publish();
+  }
+
+  const hass = () => ({
+    states,
+    entities,
+    devices: {},
+    areas,
+    floors,
+    user: { name: "Preview", is_admin: true },
+    themes: { darkMode: !!q.get("dark") },
+    // Sample location (central Germany) so the moon can be computed.
+    config: { unit_system: { temperature: "°C" }, latitude: 51.0, longitude: 9.0, time_zone: "Europe/Berlin" },
+    callWS: async (msg) => {
+      switch (msg.type) {
+        case "digital_twin/get":
+          return JSON.parse(JSON.stringify(stored));
+        case "digital_twin/save":
+          if (!msg.force && msg.revision !== undefined && msg.revision !== stored.revision) {
+            throw { code: "conflict", message: "Layout was changed elsewhere" };
+          }
+          stored = { ...msg.config, revision: (stored.revision || 0) + 1 };
+          localStorage.setItem("dt-preview-config", JSON.stringify(stored));
+          return { revision: stored.revision };
+        case "config/area_registry/list":
+          return Object.values(areas);
+        case "config/floor_registry/list":
+          return Object.values(floors);
+        case "config/entity_registry/update":
+        case "config/device_registry/update":
+          return {};
+        default:
+          throw { code: "unknown_command", message: msg.type };
+      }
+    },
+    callService: async (domain, service, data) => {
+      const eid = data.entity_id;
+      const st = states[eid];
+      if (service === "toggle" && st) setState(eid, st.state === "on" ? "off" : "on");
+    },
+    connection: { subscribeMessage: async (cb) => (subs.add(cb), () => subs.delete(cb)) },
+  });
+
+  function publish() {
+    panel.hass = hass();
+  }
+  panel.narrow = window.innerWidth < 870;
+  panel.panel = { title: "Digital Twin", config: {} };
+  publish();
+
+  if (q.get("sim")) {
+    const flip = ["binary_sensor.front_door", "binary_sensor.living_window", "binary_sensor.hall_motion", "light.hallway", "light.bathroom", "binary_sensor.kitchen_smoke"];
+    setInterval(() => {
+      const eid = flip[Math.floor(Math.random() * flip.length)];
+      setState(eid, states[eid].state === "on" ? "off" : "on");
+    }, 2500);
+  }
+  window.dt = { setState, panel };
+</script>
+</body>
+</html>

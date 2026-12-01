@@ -1,0 +1,30 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Digital Twin",
+        "description": "Fügt ein Seitenleisten-Panel hinzu, in dem Grundrisse gezeichnet und das Zuhause live angezeigt wird.",
+        "data": {
+          "sidebar_title": "Titel in der Seitenleiste",
+          "sidebar_icon": "Symbol in der Seitenleiste",
+          "require_admin": "Nur Administratoren können das Panel öffnen"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Digital Twin ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Digital Twin",
+        "data": {
+          "sidebar_title": "Titel in der Seitenleiste",
+          "sidebar_icon": "Symbol in der Seitenleiste",
+          "require_admin": "Nur Administratoren können das Panel öffnen"
+        }
+      }
+    }
+  }
+}
