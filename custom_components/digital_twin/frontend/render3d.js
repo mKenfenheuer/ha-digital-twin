@@ -587,7 +587,7 @@ export class Twin3D {
   _rebuildIfNeeded() {
     if (!this.config) return;
     const o = this.options;
-    const key = JSON.stringify([this.config.levels, this.config.settings, o.explode, o.cut, o.showRoof, !!o.underground, o.trees !== false]);
+    const key = JSON.stringify([this.config.levels, this.config.settings, o.explode, o.cut, o.showRoof, !!o.underground, o.trees !== false, o.focusId || null]);
     if (key === this._buildKey) return;
     this._buildKey = key;
     this._build();
@@ -649,23 +649,29 @@ export class Twin3D {
       this._cutE = minE + 20 + cut * (topE - minE - 20);
     }
     // Footprints of every level, used to close the gap between storeys.
-    this._footprints = levels
-      .filter((l) => l.kind !== "garden")
-      .map((l) => ({
-        elevation: l.elevation || 0,
-        polys: l.elements
-          .filter((e) => (e.type === "room" || (e.type === "roof" && this.options.showRoof)) && e.points?.length > 2)
-          .map((e) => offsetPolygon(e.type === "roof" ? roofOutline(e) : e.points, 30)),
-      }));
     // Exploding separates storeys, so the garden, ground floor and garage stay together.
     const storey = storeyIndex(levels);
     this._storey = storey;
+    // "Up to" a storey: walls do not rise into the storeys and roofs that are hidden.
+    const focus = levels.find((l) => l.id === this.options.focusId);
+    const topStorey = focus ? storey.get(focus.id) : Infinity;
+    const shown = (l) => storey.get(l.id) <= topStorey;
+    this._footprints = levels
+      .filter((l) => l.kind !== "garden" && shown(l))
+      .map((l) => ({
+        elevation: l.elevation || 0,
+        // Rooms with 60 cm to spare: an upper floor may be set back from the walls below
+        // (knee walls under the roof) and still sits on them.
+        polys: l.elements
+          .filter((e) => (e.type === "room" || (e.type === "roof" && this.options.showRoof)) && e.points?.length > 2)
+          .map((e) => (e.type === "roof" ? offsetPolygon(roofOutline(e), 30) : offsetPolygon(e.points, 60))),
+      }));
     const levelY = (l) => ((l.elevation || 0) + this.options.explode * storey.get(l.id)) * S;
     this._cutPlane = Number.isFinite(this._cutE) ? new THREE.Plane(new THREE.Vector3(0, -1, 0), this._cutE * S) : null;
     // Roof volumes: walls reaching into a roof are trimmed along its slopes.
     this._roofClips = [];
     if (this.options.showRoof) {
-      for (const l of levels) {
+      for (const l of levels.filter(shown)) {
         for (const r of l.elements) {
           if (r.type !== "roof" || !r.points || r.points.length < 3) continue;
           const baseCm = r.base ?? (l.kind === "roof" ? 0 : l.height || 260);
@@ -1210,8 +1216,9 @@ export class Twin3D {
     let best = null;
     let bestH = -Infinity;
     for (const r of this._roofClips || []) {
-      // A roof resting on the wall (or just above it) counts too.
-      if (top < r.baseAbs - 5 || !pointInPolygon(mid, r.poly)) continue;
+      // A roof resting on the wall (or just above it) counts too. Walls end under a
+      // flat roof; raising them into its slab made both flicker.
+      if (r.el.style === "flat" || top < r.baseAbs - 5 || !pointInPolygon(mid, r.poly)) continue;
       const h = r.baseAbs + roofHeightAt(r.el, mid);
       if (h > bestH) {
         bestH = h;
