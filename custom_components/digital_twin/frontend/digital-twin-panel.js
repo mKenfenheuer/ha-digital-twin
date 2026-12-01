@@ -717,6 +717,7 @@ class DigitalTwinPanel extends HTMLElement {
           <label class="slider"><span>Height cut</span><input type="range" min="0" max="1" step="0.01" value="${o.cut ?? 1}" data-o3="cut"></label>
           ${this._switch("showRoof", "Roof", o.showRoof)}
           ${this._switch("labels", "Labels", o.labels)}
+          ${this._switch("underground", "Underground lines", o.underground)}
         </div>
         <div class="fab">${iconButton('data-action="reset-camera"', I.mdiRestore, "Reset camera")}</div>`;
       if (this._error3d) {

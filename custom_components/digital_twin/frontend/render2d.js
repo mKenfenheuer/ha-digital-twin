@@ -37,6 +37,8 @@ import {
   stairLayout,
   railingEdges,
   heightToNextLevel,
+  hipFaces,
+  roofWallEdges,
 } from "./model.js";
 
 export { gableRidge };
@@ -319,8 +321,14 @@ function roofSvg(ctx, el, ghost) {
     const { ridgeA, ridgeB } = gableRidge(el);
     lines.push(`M${r1(ridgeA[0])} ${r1(ridgeA[1])}L${r1(ridgeB[0])} ${r1(ridgeB[1])}`);
   } else if (el.style === "hip") {
-    const c = polygonCentroid(pts);
-    for (const p of pts) lines.push(`M${r1(p[0])} ${r1(p[1])}L${r1(c[0])} ${r1(c[1])}`);
+    // Hip lines: the borders between the faces (outline edges are drawn anyway).
+    const faces = pts.length !== 4 || roofWallEdges(el).size ? hipFaces(el, 0) : null;
+    if (faces) {
+      for (const { poly } of faces) lines.push(`M${poly.map((p) => `${r1(p[0])} ${r1(p[1])}`).join("L")}Z`);
+    } else {
+      const c = polygonCentroid(pts);
+      for (const p of pts) lines.push(`M${r1(p[0])} ${r1(p[1])}L${r1(c[0])} ${r1(c[1])}`);
+    }
   }
   return `<g class="dt-roof${sel}" data-id="${ghost ? "" : el.id}"><polygon points="${pointsAttr(pts)}" style="fill:${fill}"/><path d="${lines.join("")}"/></g>`;
 }

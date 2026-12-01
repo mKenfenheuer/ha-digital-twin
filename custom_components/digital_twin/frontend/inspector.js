@@ -328,11 +328,12 @@ export function elementSections(p, level, el) {
         S.num("pitch", "Pitch", { step: 1, min: 0, max: 75, unit: "°" }),
         S.num("overhang", "Overhang", { step: 5, min: 0, unit: "cm" }),
         S.bool("rotate", "Turn ridge by 90°"),
+        S.text("wall_edges", "Sides against a wall", { helper: "Hip roof: numbers of the sides in drawing order that run along a wall, e.g. 3. No slope rises from them (bay windows, lean-to roofs)." }),
         S.num("base", "Base height", { step: 10, unit: "cm", helper: `Empty: ${level.kind === "roof" ? "0" : level.height} cm above the level` }),
         S.num("opacity", "Opacity", { step: 0.1, min: 0.1, max: 1 }),
         S.color("color", "Colour"),
       ];
-      note = "Gable and hip roofs need exactly 4 corners; other outlines become a pyramid.";
+      note = "Gable roofs need exactly 4 corners. Hip roofs work on any convex outline: every side gets its own slope, except the sides against a wall.";
       break;
     case "label":
       schema = [S.text("text", "Text"), S.num("size", "Size", { step: 5, min: 5, unit: "cm" })];

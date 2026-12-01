@@ -77,7 +77,7 @@ All levels share one coordinate system in centimetres. Draw the garage, the roof
 | Garden | Lawn, beds, hedges, paths, terrace, driveway, pool, stairs, balcony, stairwell / floor opening, carport, furniture. |
 | Tree, Roof, Text | Trees, roofs (gable, hip, shed, flat), labels. |
 | PV | Draw the PV area on the roof. The first edge you draw sets the module rows (usually the eaves). |
-| Line | Supply lines: electricity, PV, battery, gas, water, heating, waste water, data. Negative height means underground. |
+| Line | Supply lines: electricity, PV, battery, gas, water, heating, waste water, data. Negative height means underground; in 3D these show with *Underground lines* switched on. |
 
 ### Stairs, balconies and stairwells
 

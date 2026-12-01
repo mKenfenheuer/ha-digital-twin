@@ -30,6 +30,10 @@ import {
   formatValue,
   offsetPolygon,
   polygonArea,
+  clipHalf,
+  hipFaces,
+  isConvex,
+  roofWallEdges,
   pointInPolygon,
   polygonCentroid,
   pvModules,
@@ -184,6 +188,17 @@ function roofGeometry(el) {
   if (el.style === "flat") {
     return { top: slabGeometry(base, 25), topTris: [[[0, 25, 0], [0, 25, 100], [100, 25, 0]]] };
   }
+  // Hip roofs over other outlines, or with sides against a wall (a bay).
+  if (el.style === "hip" && (base.length !== 4 || roofWallEdges(el).size)) {
+    const faces = hipFaces(el);
+    if (faces) {
+      for (const { poly, plane } of faces) {
+        const lift = (p) => P(p, plane.a * p[0] + plane.b * p[1] + plane.c);
+        for (let i = 1; i < poly.length - 1; i++) tris.push([lift(poly[0]), lift(poly[i]), lift(poly[i + 1])]);
+      }
+      return splitRoof(tris);
+    }
+  }
   if ((el.style === "gable" || el.style === "hip") && base.length === 4) {
     const r = gableRidge({ ...el, points: base });
     const [a, b, c, d] = base;
@@ -255,36 +270,6 @@ function heightPlane([p, q, r], dh = 0) {
   const a = -nx / ny;
   const b = -nz / ny;
   return { a, b, c: p[1] + dh - a * p[0] - b * p[2] };
-}
-
-/** Keep the part of a convex polygon where a·x + b·y + c <= 0. */
-function clipHalf(poly, { a, b, c }) {
-  const out = [];
-  const f = (p) => a * p[0] + b * p[1] + c;
-  for (let i = 0; i < poly.length; i++) {
-    const p = poly[i];
-    const q = poly[(i + 1) % poly.length];
-    const fp = f(p);
-    const fq = f(q);
-    if (fp <= 0) out.push(p);
-    if ((fp < 0 && fq > 0) || (fp > 0 && fq < 0)) {
-      const t = fp / (fp - fq);
-      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
-    }
-  }
-  return out;
-}
-
-function isConvex(poly) {
-  let sign = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const [p, q, r] = [poly[i], poly[(i + 1) % poly.length], poly[(i + 2) % poly.length]];
-    const cr = (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]);
-    if (Math.abs(cr) < 1e-6) continue;
-    if (sign && Math.sign(cr) !== sign) return false;
-    sign = Math.sign(cr);
-  }
-  return true;
 }
 
 /** The space under a convex roof: footprint half-planes plus its surface planes (absolute heights). */
@@ -361,7 +346,7 @@ export class Twin3D {
     this.host = host;
     this.onTap = onTap;
     // cut: 1 = whole house; lower values slice the house horizontally from the top down.
-    this.options = { explode: 0, cut: 1, showRoof: true, focusId: null, roomMode: "auto", labels: true };
+    this.options = { explode: 0, cut: 1, showRoof: true, focusId: null, roomMode: "auto", labels: true, underground: false };
     this.hass = null;
     this.config = null;
     this._buildKey = "";
@@ -523,7 +508,7 @@ export class Twin3D {
   _rebuildIfNeeded() {
     if (!this.config) return;
     const o = this.options;
-    const key = JSON.stringify([this.config.levels, this.config.settings, o.explode, o.cut, o.showRoof]);
+    const key = JSON.stringify([this.config.levels, this.config.settings, o.explode, o.cut, o.showRoof, !!o.underground]);
     if (key === this._buildKey) return;
     this._buildKey = key;
     this._build();
@@ -849,7 +834,7 @@ export class Twin3D {
     }
     mesh.receiveShadow = true;
     mesh.castShadow = h > 30;
-    if (h <= 5 && el.kind !== "pool") {
+    if (h <= 5 && el.kind !== "pool" && this.options.underground) {
       // Thin ground covers (lawn, paths, street) let underground lines show through.
       mat.depthWrite = false;
       mesh.renderOrder = -1;
@@ -1605,6 +1590,8 @@ export class Twin3D {
     const kind = LINE_KINDS[el.kind] || LINE_KINDS.electricity;
     const color = this._color(kind.color, "#488fc2");
     const under = (el.z || 0) < 0;
+    // Lines in the ground only show when asked for (3D panel: Underground lines).
+    if (under && !this.options.underground) return;
     const y = (el.z || 0) + (under ? 0 : 3);
     const r = Math.max(2, (el.width || 6) / 2);
     const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.5, transparent: under, opacity: under ? 0.7 : 1 });

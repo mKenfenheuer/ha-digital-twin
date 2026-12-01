@@ -590,13 +590,91 @@ function distToLine(p, a, b) {
   return Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / l;
 }
 
+/** Edge indices (0-based) of a roof that run against a wall: no slope rises from them. */
+export function roofWallEdges(roof) {
+  return new Set(
+    String(roof.wall_edges ?? "")
+      .split(/[ ,;]+/)
+      .filter(Boolean)
+      .map((n) => parseInt(n, 10) - 1)
+      .filter((n) => n >= 0)
+  );
+}
+
+/** Keep the part of a convex polygon where a·x + b·y + c <= 0. */
+export function clipHalf(poly, { a, b, c }) {
+  const out = [];
+  const f = (p) => a * p[0] + b * p[1] + c;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    const fp = f(p);
+    const fq = f(q);
+    if (fp <= 0) out.push(p);
+    if ((fp < 0 && fq > 0) || (fp > 0 && fq < 0)) {
+      const t = fp / (fp - fq);
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    }
+  }
+  return out;
+}
+
+export function isConvex(poly) {
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [p, q, r] = [poly[i], poly[(i + 1) % poly.length], poly[(i + 2) % poly.length]];
+    const cr = (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]);
+    if (Math.abs(cr) < 1e-6) continue;
+    if (sign && Math.sign(cr) !== sign) return false;
+    sign = Math.sign(cr);
+  }
+  return true;
+}
+
+/**
+ * Faces of a hip roof over any convex outline: every edge carries a slope at
+ * the roof pitch, and each face is where its slope is the lowest (so faces
+ * meet in hips). Edges against a wall get no slope. Returns
+ * [{ poly, plane: { a, b, c } }] with height = a·x + b·y + c above the base,
+ * or null for concave outlines.
+ */
+export function hipFaces(roof, overhang = roof.overhang ?? 40) {
+  const base = offsetPolygon(roof.points || [], overhang);
+  if (base.length < 3 || !isConvex(base)) return null;
+  const tan = Math.tan(((roof.pitch ?? 35) * Math.PI) / 180);
+  const sgn = polygonArea(base) > 0 ? 1 : -1;
+  const walls = roofWallEdges(roof);
+  const planes = [];
+  base.forEach((p, i) => {
+    if (walls.has(i)) return;
+    const q = base[(i + 1) % base.length];
+    const L = dist(p, q) || 1;
+    // Distance into the polygon from this edge, times the pitch.
+    const k = (sgn * tan) / L;
+    planes.push({ a: -k * (q[1] - p[1]), b: k * (q[0] - p[0]), c: k * ((q[1] - p[1]) * p[0] - (q[0] - p[0]) * p[1]) });
+  });
+  if (!planes.length) return null;
+  const faces = [];
+  for (const pl of planes) {
+    let poly = base;
+    for (const o of planes) {
+      if (o === pl || poly.length < 3) continue;
+      poly = clipHalf(poly, { a: pl.a - o.a, b: pl.b - o.b, c: pl.c - o.c });
+    }
+    if (poly.length >= 3 && Math.abs(polygonArea(poly)) > 1) faces.push({ poly, plane: pl });
+  }
+  return faces;
+}
+
 /** Height (cm) of the roof surface above its base at plan point p. */
 export function roofHeightAt(roof, p) {
   const base = offsetPolygon(roof.points, roof.overhang ?? 40);
   const tan = Math.tan(((roof.pitch ?? 35) * Math.PI) / 180);
   if (roof.style === "flat") return 25;
   const edges = base.map((q, i) => [q, base[(i + 1) % base.length]]);
-  let use = edges;
+  const walls = roofWallEdges(roof);
+  let use = edges.filter((_, i) => !walls.has(i));
+  if (!use.length) use = edges;
   if (roof.style === "gable" && base.length === 4) {
     const { alongAB } = gableRidge({ ...roof, points: base });
     use = alongAB ? [edges[0], edges[2]] : [edges[1], edges[3]];
