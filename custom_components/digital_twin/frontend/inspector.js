@@ -293,13 +293,27 @@ export function elementSections(p, level, el) {
       break;
     }
     case "shape":
-      schema = [
-        S.select("kind", "Kind", SHAPE_KINDS),
-        S.text("name", "Name"),
-        S.color("color", "Colour"),
-        S.num("height", "Height", { step: 5, unit: "cm", helper: "Empty: typical for the kind" }),
-      ];
-      if (el.points?.length === 2) schema.push(S.num("width", "Width", { step: 10, unit: "cm" }));
+      schema = [S.select("kind", "Kind", SHAPE_KINDS), S.text("name", "Name")];
+      if (el.kind === "stairs") {
+        schema.push(
+          S.select("flights", "Layout", { 1: "Straight", 2: "Half turn with landing" }, { asNumber: true }),
+          S.num("steps", "Risers", { step: 1, min: 2, helper: "Total number of risers, e.g. 16" }),
+          S.num("rise", "Total rise", { step: 5, unit: "cm", helper: "Empty: up to the next floor" }),
+          S.select("railing", "Handrail", { "": "On free sides", none: "None" }),
+          S.color("color", "Colour")
+        );
+        note = "The first edge you drew is where the stairs start. With a half turn, the first flight runs on the side of the first point and the landing is at the far end.";
+      } else if (el.kind === "balcony" || el.kind === "opening") {
+        if (el.kind === "balcony") schema.push(S.num("height", "Slab thickness", { step: 1, unit: "cm", helper: "Empty: 18 cm" }), S.color("color", "Colour"));
+        schema.push(
+          S.num("railing_height", "Railing height", { step: 5, unit: "cm", helper: "Empty: 100 cm" }),
+          S.text("open_edges", "Sides without railing", { helper: "Numbers of the sides in drawing order, e.g. 1 or 1,3. Sides along a wall never get a railing." })
+        );
+        if (el.kind === "opening") note = "Cuts a hole into the floor of this level (for example the stairwell) and puts a railing around it.";
+      } else {
+        schema.push(S.color("color", "Colour"), S.num("height", "Height", { step: 5, unit: "cm", helper: "Empty: typical for the kind" }));
+        if (el.points?.length === 2) schema.push(S.num("width", "Width", { step: 10, unit: "cm" }));
+      }
       break;
     case "tree":
       schema = [

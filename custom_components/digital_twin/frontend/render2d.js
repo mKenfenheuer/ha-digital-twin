@@ -34,6 +34,9 @@ import {
   numericState as numState,
   offsetPolygon,
   serpentine,
+  stairLayout,
+  railingEdges,
+  heightToNextLevel,
 } from "./model.js";
 
 export { gableRidge };
@@ -96,6 +99,7 @@ const SHAPE_FILL = {
   carport: "rgba(148,163,184,.35)",
   furniture: "rgba(120,113,108,.35)",
   slab: "#d4d4d8",
+  balcony: "url(#dt-deck)",
   other: "rgba(148,163,184,.4)",
 };
 
@@ -246,15 +250,50 @@ function roomLabel(ctx, room) {
 
 // ------------------------------------------------------------------ shapes, trees, roofs
 
-function shapeSvg(ctx, el, ghost) {
+/** Stairs: treads, landing and the walking line from the first step (circle) to the top (arrow). */
+function stairsSvg(ctx, level, el) {
+  const lay = stairLayout(el, el.rise || heightToNextLevel(ctx.levels, level));
+  if (!lay) return "";
+  let s = `<polygon class="dt-stair-area" points="${pointsAttr(el.points)}"/>`;
+  for (const t of lay.treads) s += `<polygon class="dt-tread" points="${pointsAttr(t.q)}"/>`;
+  if (lay.landing) s += `<polygon class="dt-tread landing" points="${pointsAttr(lay.landing.q)}"/>`;
+  const path = lay.path;
+  const [a, b] = [path[path.length - 2], path[path.length - 1]];
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const al = 14;
+  const arrow = [
+    [b[0] - Math.cos(ang - 0.45) * al, b[1] - Math.sin(ang - 0.45) * al],
+    b,
+    [b[0] - Math.cos(ang + 0.45) * al, b[1] - Math.sin(ang + 0.45) * al],
+  ];
+  s += `<polyline class="dt-walkline" points="${pointsAttr(path)}"/><polyline class="dt-walkline" points="${pointsAttr(arrow)}"/>`;
+  s += `<circle class="dt-walkstart" cx="${r1(path[0][0])}" cy="${r1(path[0][1])}" r="6"/>`;
+  return s;
+}
+
+function shapeSvg(ctx, el, ghost, level = ctx.level) {
   if (!el.points || el.points.length < 2) return "";
   const fill = el.color || SHAPE_FILL[el.kind] || SHAPE_FILL.other;
   const sel = ctx.selectedId === el.id ? " sel" : "";
   const closed = el.kind !== "path" || el.points.length > 2;
   let s = `<g class="dt-shape k-${esc(el.kind)}${sel}" data-id="${ghost ? "" : el.id}">`;
-  s += closed
-    ? `<polygon points="${pointsAttr(el.points)}" style="fill:${fill}"/>`
-    : `<polyline points="${pointsAttr(el.points)}" style="stroke:${fill}"/>`;
+  if (el.kind === "stairs" && el.points.length >= 4) {
+    s += stairsSvg(ctx, level, el);
+  } else if (el.kind === "opening") {
+    // Floor opening: outline with a cross, like in architectural plans
+    const [p0, p1, p2, p3] = el.points;
+    s += `<polygon class="dt-opening" points="${pointsAttr(el.points)}"/>`;
+    if (p3) s += `<path class="dt-opening-x" d="M${r1(p0[0])} ${r1(p0[1])}L${r1(p2[0])} ${r1(p2[1])}M${r1(p1[0])} ${r1(p1[1])}L${r1(p3[0])} ${r1(p3[1])}"/>`;
+  } else {
+    s += closed
+      ? `<polygon points="${pointsAttr(el.points)}" style="fill:${fill}"/>`
+      : `<polyline points="${pointsAttr(el.points)}" style="stroke:${fill}"/>`;
+  }
+  if (el.kind === "balcony" || el.kind === "opening") {
+    for (const [a, b] of railingEdges(level, el)) {
+      s += `<line class="dt-railing" x1="${r1(a[0])}" y1="${r1(a[1])}" x2="${r1(b[0])}" y2="${r1(b[1])}"/>`;
+    }
+  }
   if (el.name && ctx.mode === "edit") {
     const [cx, cy] = polygonCentroid(el.points);
     s += `<text class="dt-label small" x="${r1(cx)}" y="${r1(cy)}" style="font-size:${r1(11 * ctx.px)}px">${esc(el.name)}</text>`;
@@ -650,9 +689,11 @@ function levelLayers(ctx, level, ghost) {
   const of = (type) => els.filter((e) => e.type === type);
   const live = ctx.mode === "live" && !ghost;
   const out = [];
-  out.push(of("shape").filter((e) => e.kind !== "furniture").map((e) => shapeSvg(ctx, e, ghost)).join(""));
+  // Furniture, stairs, balconies and openings are drawn on top of the rooms.
+  const onTop = new Set(["furniture", "stairs", "balcony", "opening"]);
+  out.push(of("shape").filter((e) => !onTop.has(e.kind)).map((e) => shapeSvg(ctx, e, ghost, level)).join(""));
   out.push(of("room").map((e) => roomSvg(ctx, e, ghost)).join(""));
-  out.push(of("shape").filter((e) => e.kind === "furniture").map((e) => shapeSvg(ctx, e, ghost)).join(""));
+  out.push(of("shape").filter((e) => onTop.has(e.kind)).map((e) => shapeSvg(ctx, e, ghost, level)).join(""));
   if (live && level.kind !== "roof") out.push(shadowsSvg(ctx, level));
   const dev = ghost ? null : devicesSvg(ctx, level);
   if (live && ctx.night) {

@@ -26,6 +26,8 @@ export const SHAPE_KINDS = {
   driveway: "Driveway",
   pool: "Pool / pond",
   stairs: "Stairs",
+  balcony: "Balcony",
+  opening: "Stairwell / floor opening",
   carport: "Carport",
   furniture: "Furniture",
   slab: "Floor slab",
@@ -668,4 +670,107 @@ export function serpentine(pts, spacing = 25, inset = 20) {
     else path.push([x1, y], [x0, y]);
   });
   return path;
+}
+
+// ---------------------------------------------------------------- stairs, railings
+
+/**
+ * Steps of a stair drawn as a rectangle. The first edge (p0 → p1) is where the
+ * stair starts; it rises towards the opposite edge. With two flights (half
+ * turn), the first flight runs on the p0 half, the landing lies at the far end
+ * and the second flight comes back on the p1 half.
+ * Returns treads [{ q: quad, top }], landing, walking line and riser height.
+ */
+export function stairLayout(el, rise = 285) {
+  const pts = el.points || [];
+  if (pts.length < 4) return null;
+  const [p0, p1, , p3] = pts;
+  const W = dist(p0, p1);
+  const D = dist(p0, p3);
+  if (W < 20 || D < 20) return null;
+  const u = [(p1[0] - p0[0]) / W, (p1[1] - p0[1]) / W];
+  const v = [(p3[0] - p0[0]) / D, (p3[1] - p0[1]) / D];
+  const at = (a, b) => [p0[0] + u[0] * a + v[0] * b, p0[1] + u[1] * a + v[1] * b];
+  const quad = (a0, a1, b0, b1) => [at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)];
+  const N = Math.max(2, Math.round(el.steps || rise / 17.5));
+  const r = rise / N;
+  const treads = [];
+  if ((el.flights || 1) >= 2) {
+    const n1 = Math.ceil(N / 2);
+    const n2 = N - n1;
+    const landing = Math.min(W / 2, D * 0.4);
+    const run = D - landing;
+    const t1 = run / Math.max(1, n1 - 1);
+    const t2 = run / Math.max(1, n2 - 1);
+    for (let k = 1; k < n1; k++) treads.push({ q: quad(0, W / 2, (k - 1) * t1, k * t1), top: k * r });
+    for (let k = 1; k < n2; k++) treads.push({ q: quad(W / 2, W, run - k * t2, run - (k - 1) * t2), top: (n1 + k) * r });
+    const top2 = (n1 + Math.max(1, n2 - 1)) * r;
+    return {
+      treads,
+      landing: { q: quad(0, W, run, D), top: n1 * r },
+      // Handrail lines with the tread height at both ends. The inner side
+      // between the flights always gets one; outer sides only when free.
+      rails: [
+        { a: at(W / 2, 0), b: at(W / 2, run), h0: r, h1: n1 * r, inner: true },
+        { a: at(W / 2, run), b: at(W / 2, 0), h0: n1 * r, h1: top2, inner: true },
+        { a: at(0, 0), b: at(0, run), h0: r, h1: n1 * r },
+        { a: at(0, run), b: at(0, D), h0: n1 * r, h1: n1 * r },
+        { a: at(0, D), b: at(W, D), h0: n1 * r, h1: n1 * r },
+        { a: at(W, D), b: at(W, run), h0: n1 * r, h1: n1 * r },
+        { a: at(W, run), b: at(W, 0), h0: n1 * r, h1: top2 },
+      ],
+      path: [at(W / 4, t1 / 2), at(W / 4, run + landing / 2), at((3 * W) / 4, run + landing / 2), at((3 * W) / 4, t2 / 2)],
+      riser: r,
+      steps: N,
+    };
+  }
+  const t = D / Math.max(1, N - 1);
+  for (let k = 1; k < N; k++) treads.push({ q: quad(0, W, (k - 1) * t, k * t), top: k * r });
+  const rails = [
+    { a: at(0, 0), b: at(0, D), h0: r, h1: (N - 1) * r },
+    { a: at(W, 0), b: at(W, D), h0: r, h1: (N - 1) * r },
+  ];
+  return { treads, landing: null, rails, path: [at(W / 2, t / 2), at(W / 2, D - t / 2)], riser: r, steps: N };
+}
+
+function distToSegment(p, a, b) {
+  return projectOnSegment(p, a, b).d;
+}
+
+/**
+ * Edges of a balcony or floor opening that get a railing: every edge except
+ * those along a wall of the same level and the ones listed as open.
+ */
+export function railingEdges(level, el) {
+  const pts = el.points || [];
+  const walls = (level?.elements || []).filter((w) => w.type === "wall");
+  const open = new Set(
+    String(el.open_edges ?? "")
+      .split(/[ ,;]+/)
+      .filter(Boolean)
+      .map((n) => parseInt(n, 10) - 1)
+  );
+  const edges = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    if (open.has(i) || dist(a, b) < 5) continue;
+    if (!alongWall(walls, a, b)) edges.push([a, b]);
+  }
+  return edges;
+}
+
+/** True if the segment a–b runs along (next to) one of the walls. */
+export function alongWall(walls, a, b) {
+  const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  return walls.some((w) => w.type === "wall" && distToSegment(m, [w.x1, w.y1], [w.x2, w.y2]) <= (w.thickness || 20) / 2 + 25);
+}
+
+/** Height from a level to the next level above it (for stairs), or the fallback. */
+export function heightToNextLevel(levels, level, fallback = 280) {
+  const elev = level.elevation || 0;
+  const above = (levels || [])
+    .filter((l) => l.kind !== "garden" && l.kind !== "roof" && (l.elevation || 0) > elev + 50)
+    .map((l) => l.elevation || 0);
+  return above.length ? Math.min(...above) - elev : fallback;
 }

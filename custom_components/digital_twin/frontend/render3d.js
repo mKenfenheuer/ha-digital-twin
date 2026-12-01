@@ -34,6 +34,10 @@ import {
   pvModules,
   roofHeightAt,
   serpentine,
+  stairLayout,
+  railingEdges,
+  alongWall,
+  heightToNextLevel,
   unitOf,
   domainOf,
   round,
@@ -131,8 +135,10 @@ function planShape(pts) {
 }
 
 /** Horizontal slab from a plan polygon, top at y=0 (cm thickness h). */
-function slabGeometry(pts, h) {
-  const geo = new THREE.ExtrudeGeometry(planShape(pts), { depth: Math.max(0.5, h) * S, bevelEnabled: false });
+function slabGeometry(pts, h, holes = []) {
+  const shape = planShape(pts);
+  for (const hole of holes) shape.holes.push(planShape(hole));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.5, h) * S, bevelEnabled: false });
   geo.rotateX(-Math.PI / 2);
   return geo;
 }
@@ -540,7 +546,7 @@ export class Twin3D {
             this._room(el, level, g);
             break;
           case "shape":
-            this._shape(el, g);
+            this._shape(el, g, level);
             break;
           case "tree":
             this._tree(el, g);
@@ -610,7 +616,12 @@ export class Twin3D {
       map,
       roughness: el.floor === "marble" || el.floor === "tiles" ? 0.35 : el.floor === "carpet" ? 1 : 0.8,
     });
-    const mesh = new THREE.Mesh(slabGeometry(el.points, 8), mat);
+    // Stairwells and other floor openings on this level are cut out of the slab.
+    const holes = level.elements
+      .filter((o) => o.type === "shape" && o.kind === "opening" && o.points?.length > 2)
+      .filter((o) => pointInPolygon(polygonCentroid(o.points), el.points))
+      .map((o) => o.points);
+    const mesh = new THREE.Mesh(slabGeometry(el.points, 8, holes), mat);
     mesh.position.y = -8 * S + 0.002;
     mesh.receiveShadow = true;
     mesh.castShadow = true;
@@ -700,8 +711,11 @@ export class Twin3D {
     });
   }
 
-  _shape(el, g) {
+  _shape(el, g, level) {
     if (!el.points || el.points.length < 2) return;
+    if (el.kind === "stairs" && el.points.length >= 4) return this._stairs(el, g, level);
+    if (el.kind === "balcony") return this._balcony(el, g, level);
+    if (el.kind === "opening") return this._railing(g, railingEdges(level, el), el.railing_height || 100, el.id);
     const st = SHAPE_STYLE[el.kind] || SHAPE_STYLE.other;
     const h = el.height || st.h;
     const mat = new THREE.MeshStandardMaterial({
@@ -746,6 +760,113 @@ export class Twin3D {
       g.add(cap);
       this.snowCaps.push(cap);
     }
+  }
+
+  /**
+   * Real steps: every tread is a block one riser plus a waist deep, so the
+   * stair reads as a stepped slab with open space below the upper flight; a
+   * landing slab and handrails on the free sides.
+   */
+  _stairs(el, g, level) {
+    const rise = el.rise || heightToNextLevel(this.config.levels, level);
+    const lay = stairLayout(el, rise);
+    if (!lay) return;
+    const mat = new THREE.MeshStandardMaterial({ color: el.color || 0xa47a52, roughness: 0.7 });
+    const group = new THREE.Group();
+    const WAIST = 16;
+    const block = (q, top, depth) => {
+      const [a, b, , d] = q;
+      const bottom = Math.max(0, top - depth);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(dist(a, b) * S, (top - bottom) * S, dist(a, d) * S), mat);
+      mesh.position.set(((q[0][0] + q[2][0]) / 2) * S, ((top + bottom) / 2) * S, ((q[0][1] + q[2][1]) / 2) * S);
+      mesh.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    };
+    for (const t of lay.treads) block(t.q, t.top, lay.riser + WAIST);
+    if (lay.landing) block(lay.landing.q, lay.landing.top, WAIST + 4);
+    if (el.railing !== "none") {
+      const walls = level.elements || [];
+      for (const rl of lay.rails || []) {
+        if (rl.inner || !alongWall(walls, rl.a, rl.b)) this._stairRail(group, rl);
+      }
+    }
+    g.add(group);
+    this._pickable(group, el.id);
+  }
+
+  /** Sloped handrail with a knee rail and posts, following the tread line. */
+  _stairRail(group, { a, b, h0, h1 }, height = 90) {
+    const mat = this.mats.stairRail || (this.mats.stairRail = new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.45, metalness: 0.3 }));
+    const bar = (p, q, y0, y1, size) => {
+      const dir = new THREE.Vector3((q[0] - p[0]) * S, (y1 - y0) * S, (q[1] - p[1]) * S);
+      const len = dir.length();
+      if (len < 1e-4) return;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(size * S, size * S, len), mat);
+      m.position.set(((p[0] + q[0]) / 2) * S, ((y0 + y1) / 2) * S, ((p[1] + q[1]) / 2) * S);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.normalize());
+      m.castShadow = true;
+      group.add(m);
+    };
+    bar(a, b, h0 + height, h1 + height, 5);
+    bar(a, b, h0 + height / 2, h1 + height / 2, 3);
+    const n = Math.max(1, Math.ceil(dist(a, b) / 100));
+    for (let i = 0; i <= n; i++) {
+      const f = i / n;
+      const p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      const y = h0 + (h1 - h0) * f;
+      bar(p, p, y, y + height, 4);
+    }
+  }
+
+  /** Balcony: slab with its top at the floor, railing on all free sides. */
+  _balcony(el, g, level) {
+    if (el.points.length < 3) return;
+    const t = el.height || 18;
+    const mat = new THREE.MeshStandardMaterial({ color: el.color && !el.color.startsWith("url") ? el.color : 0xc8a27a, roughness: 0.8 });
+    const slab = new THREE.Mesh(slabGeometry(el.points, t), mat);
+    slab.position.y = (2 - t) * S;
+    slab.castShadow = true;
+    slab.receiveShadow = true;
+    g.add(slab);
+    this._pickable(slab, el.id);
+    const rail = this._railing(g, railingEdges(level, el), el.railing_height || 100, el.id, 2);
+    void rail;
+  }
+
+  /** Railing along edges: posts, handrail and a glass infill. */
+  _railing(g, edges, height = 100, id = null, base = 0) {
+    if (!edges.length) return null;
+    const metal = this.mats.railing || (this.mats.railing = new THREE.MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.3, metalness: 0.7 }));
+    const glass =
+      this.mats.railGlass ||
+      (this.mats.railGlass = new THREE.MeshStandardMaterial({ color: 0xbfdbfe, transparent: true, opacity: 0.28, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false }));
+    const group = new THREE.Group();
+    for (const [a, b] of edges) {
+      const len = dist(a, b);
+      const ang = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const rail = new THREE.Mesh(new THREE.BoxGeometry((len + 5) * S, 5 * S, 5 * S), metal);
+      rail.position.set(mid[0] * S, (base + height) * S, mid[1] * S);
+      rail.rotation.y = ang;
+      rail.castShadow = true;
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(len * S, (height - 15) * S, 1 * S), glass);
+      pane.position.set(mid[0] * S, (base + 8 + (height - 15) / 2) * S, mid[1] * S);
+      pane.rotation.y = ang;
+      group.add(rail, pane);
+      const n = Math.max(1, Math.ceil(len / 120));
+      for (let i = 0; i <= n; i++) {
+        const f = i / n;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(4 * S, height * S, 4 * S), metal);
+        post.position.set((a[0] + (b[0] - a[0]) * f) * S, (base + height / 2) * S, (a[1] + (b[1] - a[1]) * f) * S);
+        post.castShadow = true;
+        group.add(post);
+      }
+    }
+    g.add(group);
+    if (id) this._pickable(group, id);
+    return group;
   }
 
   _tree(el, g) {

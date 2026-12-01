@@ -96,7 +96,7 @@ const LEVEL_ICONS = {
   other: I.mdiLayersOutline,
 };
 
-const STRUCTURAL = new Set(["units", "kind", "visual", "style", "entity", "area_id", "_length", "floor_id", "name", "cover_type", "overhead", "floor_heating", "floor"]);
+const STRUCTURAL = new Set(["units", "kind", "visual", "style", "entity", "area_id", "_length", "floor_id", "name", "cover_type", "overhead", "floor_heating", "floor", "flights"]);
 
 const svgIcon = (path, cls = "") => `<svg class="mdi ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 

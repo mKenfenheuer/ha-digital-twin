@@ -287,8 +287,17 @@ input.switch, .switchrow input[type=checkbox] { width: 36px; height: 20px; accen
 :host(:not([dark])) .stage:not(.night) .dt-glows { mix-blend-mode: multiply; }
 .dt-glow { pointer-events: none; }
 .dt-shape polygon { stroke: rgba(0,0,0,.12); stroke-width: 1; }
-.dt-shape polyline { fill: none; stroke-width: 100; stroke-linejoin: round; stroke-linecap: round; }
+.dt-shape > polyline { fill: none; stroke-width: 100; stroke-linejoin: round; stroke-linecap: round; }
+.dt-shape > polyline.dt-walkline { stroke-width: 1.5px; stroke-linecap: butt; }
 .dt-shape.k-carport polygon, .dt-shape.k-furniture polygon { stroke: rgba(0,0,0,.35); stroke-width: 2; stroke-dasharray: 8 6; }
+.dt-stair-area { fill: var(--dt-floor); stroke: var(--dt-wall); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.dt-tread { fill: color-mix(in srgb, var(--dt-floor) 80%, #8a6a4a); stroke: var(--dt-wall); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.dt-tread.landing { fill: var(--dt-floor); }
+.dt-walkline { fill: none; stroke: var(--dt-text); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.dt-walkstart { fill: none; stroke: var(--dt-text); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.dt-opening { fill: color-mix(in srgb, var(--dt-plan-bg) 70%, transparent); stroke: var(--dt-wall); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-dasharray: 8 5; }
+.dt-opening-x { stroke: var(--dt-text2); stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-dasharray: 8 5; }
+.dt-railing { stroke: var(--dt-wall); stroke-width: 6; stroke-linecap: round; }
 .dt-tree .crown { fill: #4f8f45; opacity: .85; stroke: #3b6e33; stroke-width: 3; }
 .dt-tree .crown2 { fill: #63a957; opacity: .7; }
 .dt-tree .trunk { fill: #7c5a3a; }

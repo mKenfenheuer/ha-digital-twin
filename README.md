@@ -74,10 +74,16 @@ All levels share one coordinate system in centimetres. Draw the garage, the roof
 | Polygon | Click the corners of an irregular room. |
 | Door / Window | Click on a wall. Drag them along the wall later. |
 | Device | Click to place, then pick the entity. |
-| Garden | Lawn, beds, hedges, paths, terrace, driveway, pool, stairs, carport, furniture. |
+| Garden | Lawn, beds, hedges, paths, terrace, driveway, pool, stairs, balcony, stairwell / floor opening, carport, furniture. |
 | Tree, Roof, Text | Trees, roofs (gable, hip, shed, flat), labels. |
 | PV | Draw the PV area on the roof. The first edge you draw sets the module rows (usually the eaves). |
 | Line | Supply lines: electricity, PV, battery, gas, water, heating, waste water, data. Negative height means underground. |
+
+### Stairs, balconies and stairwells
+
+- **Stairs**: draw a rectangle on the lower floor. The first edge you draw is where the stairs start. Choose *Straight* or *Half turn with landing*; with a half turn the first flight runs on the side of the first point and the landing is at the far end. The stairs rise up to the next floor unless you set the total rise. Free sides get a handrail; sides along a wall do not.
+- **Stairwell / floor opening**: draw it on the upper floor above the stairs. It cuts a hole into the floor slab and puts a railing around it. List sides that need no railing (for example where the stairs arrive) under *Sides without railing*.
+- **Balcony**: draw the outline on the floor it belongs to. It becomes a slab at floor height with a glass railing on every side that does not run along a wall.
 
 ### Exact lengths and units
 
