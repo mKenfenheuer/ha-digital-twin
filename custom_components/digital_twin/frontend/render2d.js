@@ -793,9 +793,8 @@ export function renderPlan(ctx) {
   const parts = [];
   if (ctx.mode === "edit") parts.push(gridSvg(ctx));
   if (ctx.mode === "edit" || level.background?.show_live) parts.push(backgroundSvg(level));
-  // The live plan shows a whole storey (garden, ground floor, garage) as one level;
-  // the editor shows the other levels of the storey dimmed.
-  const mates = ctx.mode === "live" ? storeyLevels(level, ctx.levels) : [level];
+  // The plan and the editor show a whole storey (garden, ground floor, garage) as one level.
+  const mates = storeyLevels(level, ctx.levels);
   const mateIds = new Set(mates.map((l) => l.id));
   for (const under of ghostLevels(level, ctx.levels)) {
     if (!mateIds.has(under.id)) parts.push(`<g class="dt-ghost">${levelLayers(ctx, under, true)}</g>`);

@@ -456,8 +456,8 @@ class DigitalTwinPanel extends HTMLElement {
         }
       }
     };
-    // The live plan draws the whole storey.
-    for (const l of this._view === "edit" ? [level] : storeyLevels(level, this._config.levels)) scan(l);
+    // The plan draws the whole storey.
+    for (const l of storeyLevels(level, this._config.levels)) scan(l);
     return [...ids].map((id) => h.states[id]);
   }
 
@@ -507,15 +507,15 @@ class DigitalTwinPanel extends HTMLElement {
     if (showLevels) {
       // The live plan has one chip per storey (garden and garage belong to the ground
       // floor); the editor keeps one chip per level, since you draw on one level.
-      const chips =
-        v === "edit"
-          ? levels.map((l) => ({ id: l.id, kind: l.kind, name: l.name, on: l.id === this._levelId }))
-          : storeys(levels).map((st) => ({
-              id: st.main.id,
-              kind: st.main.kind,
-              name: st.main.name,
-              on: st.levels.some((l) => l.id === this._levelId),
-            }));
+      // One chip per storey: the garden and the garage belong to the ground floor. In the
+      // editor, elements of every level of the storey can be selected; new ones go to the
+      // fitting level (see _targetLevel).
+      const chips = storeys(levels).map((st) => ({
+        id: st.main.id,
+        kind: st.main.kind,
+        name: st.main.name,
+        on: st.levels.some((l) => l.id === this._levelId),
+      }));
       this.$levelbar.innerHTML = chips
         .map(
           (c) =>
@@ -929,9 +929,14 @@ class DigitalTwinPanel extends HTMLElement {
     });
   }
 
+  /** The view is shared by the levels of a storey, so switching between them does not jump. */
+  _vpKey(level) {
+    return storeys(this._config.levels).find((st) => st.levels.includes(level))?.main.id || level.id;
+  }
+
   _viewport(level) {
-    if (!this._vp[level.id]) this._fit(level);
-    return this._vp[level.id];
+    if (!this._vp[this._vpKey(level)]) this._fit(level);
+    return this._vp[this._vpKey(level)];
   }
 
   _fit(level = this._level()) {
@@ -944,7 +949,7 @@ class DigitalTwinPanel extends HTMLElement {
     const bh = Math.max(200, b.maxY - b.minY);
     const pad = 50;
     const s = Math.min((w - pad * 2) / bw, (h - pad * 2) / bh);
-    this._vp[level.id] = {
+    this._vp[this._vpKey(level)] = {
       s,
       x: (w - bw * s) / 2 - b.minX * s,
       y: (h - bh * s) / 2 - b.minY * s,
@@ -1779,7 +1784,8 @@ class DigitalTwinPanel extends HTMLElement {
     const px = 1 / this._viewport(level).s;
     let best = null;
     let bestD = 10 * px;
-    for (const el of level.elements) {
+    // Corners of every level of the storey snap (a garage wall to the house, a path to a wall).
+    for (const el of storeyLevels(level, this._config.levels).flatMap((l) => l.elements)) {
       if (el.id === exclude) continue;
       let pts = [];
       if (el.type === "wall") pts = [[el.x1, el.y1], [el.x2, el.y2]];
@@ -1808,17 +1814,35 @@ class DigitalTwinPanel extends HTMLElement {
     return q;
   }
 
-  _nearestWall(p, maxPx = 30) {
+  _nearestWall(p, maxPx = 30, onlyLevel = null) {
     const level = this._level();
     const px = 1 / this._viewport(level).s;
     let best = null;
-    for (const w of level.elements) {
-      if (w.type !== "wall") continue;
-      const pr = projectOnSegment(p, [w.x1, w.y1], [w.x2, w.y2]);
-      const limit = Math.max(maxPx * px, (w.thickness || 20) / 2 + 5 * px);
-      if (pr.d <= limit && (!best || pr.d < best.pr.d)) best = { wall: w, pr };
+    for (const lv of onlyLevel ? [onlyLevel] : storeyLevels(level, this._config.levels)) {
+      for (const w of lv.elements) {
+        if (w.type !== "wall") continue;
+        const pr = projectOnSegment(p, [w.x1, w.y1], [w.x2, w.y2]);
+        const limit = Math.max(maxPx * px, (w.thickness || 20) / 2 + 5 * px);
+        if (pr.d <= limit && (!best || pr.d < best.pr.d)) best = { wall: w, pr, level: lv };
+      }
     }
     return best;
+  }
+
+  /** The level of the storey a new element goes to: garden areas, trees and lines to
+   * the garden; everything else to the level whose rooms contain the point. */
+  _targetLevel(tool, p) {
+    const level = this._level();
+    const mates = storeyLevels(level, this._config.levels);
+    if (mates.length < 2) return level;
+    const garden = mates.find((l) => l.kind === "garden");
+    const gardenKinds = new Set(["lawn", "bed", "hedge", "path", "terrace", "driveway", "pool"]);
+    if (garden && (tool === "tree" || tool === "line" || (tool === "shape" && gardenKinds.has(this._toolOpts.shapeKind)))) return garden;
+    const inside = mates.find(
+      (l) => l.kind !== "garden" && l.elements.some((e) => e.type === "room" && e.points?.length > 2 && pointInPolygon(p, e.points))
+    );
+    if (inside) return inside;
+    return level.kind === "garden" ? mates[mates.length - 1] : level;
   }
 
   _drawModeFor(tool) {
@@ -1862,6 +1886,16 @@ class DigitalTwinPanel extends HTMLElement {
       return;
     }
     if (e.button !== 0) return;
+    // Elements of every level of the storey can be picked: switch to the level that owns it.
+    if (id && !this._level().elements.some((x) => x.id === id)) {
+      const owner = storeyLevels(this._level(), this._config.levels).find((l) => l.elements.some((x) => x.id === id));
+      if (owner) this._levelId = owner.id;
+    }
+    // A new element goes to the fitting level of the storey (not while a drawing continues).
+    if (this._tool !== "select" && this._tool !== "door" && this._tool !== "window" && !this._draft) {
+      const target = this._targetLevel(this._tool, world);
+      if (target.id !== this._levelId) this._levelId = target.id;
+    }
     const level = this._level();
     const tool = this._tool;
 
@@ -1966,7 +2000,7 @@ class DigitalTwinPanel extends HTMLElement {
       if (near) {
         const width = tool === "door" ? 90 : 120;
         const offset = this._clampOffset(near.wall, near.pr.t * near.pr.len, width);
-        this._preview = { type: tool, wall: near.wall, offset, g: openingGeometry(near.wall, { width, offset }) };
+        this._preview = { type: tool, wall: near.wall, level: near.level, offset, g: openingGeometry(near.wall, { width, offset }) };
       } else this._preview = null;
       this._scheduleDraw();
     } else if (this._draft?.points) {
@@ -2022,7 +2056,7 @@ class DigitalTwinPanel extends HTMLElement {
     // Move whole element.
     if (el.type === "door" || el.type === "window") {
       const wall = level.elements.find((w) => w.id === el.wall);
-      const near = this._nearestWall(world, 60);
+      const near = this._nearestWall(world, 60, level);
       const target = near && near.wall.id !== wall?.id ? near.wall : wall;
       if (!target) return;
       const pr = projectOnSegment(world, [target.x1, target.y1], [target.x2, target.y2]);
@@ -2122,7 +2156,9 @@ class DigitalTwinPanel extends HTMLElement {
       const pv = this._preview;
       if (!pv) return this._toast("Click on a wall");
       const el = newElement(tool, { wall: pv.wall.id, offset: pv.offset });
-      this._mutate(() => level.elements.push(el));
+      // The opening belongs to the level of its wall.
+      if (pv.level && pv.level !== level) this._levelId = pv.level.id;
+      this._mutate(() => (pv.level || level).elements.push(el));
       this._select(el.id);
       return;
     }
