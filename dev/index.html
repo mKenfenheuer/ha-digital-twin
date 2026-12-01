@@ -34,8 +34,10 @@
 <script type="module">
   // Simulated Home Assistant for developing the panel without a real instance.
   // Query parameters: demo=1 (load the demo house), sim=1 (random state changes),
-  // dark=1, view=plan|3d|edit, night=1, weather=<HA condition>, wind=<km/h>.
+  // dark=1, view=plan|3d|edit, night=1, weather=<HA condition>, wind=<km/h>,
+  // cards=<JSON list of dashboard card configs> (shows cards instead of the panel).
   import "../custom_components/digital_twin/frontend/digital-twin-panel.js";
+  import "../custom_components/digital_twin/frontend/digital-twin-card.js";
   import { buildDemo } from "../custom_components/digital_twin/frontend/demo.js";
 
   const q = new URLSearchParams(location.search);
@@ -183,8 +185,33 @@
     connection: { subscribeMessage: async (cb) => (subs.add(cb), () => subs.delete(cb)) },
   });
 
+  const cards = [];
+  if (q.get("cards")) {
+    // Dashboard cards in a simple grid, like a masonry dashboard. ha-card is a plain stand-in.
+    customElements.define("ha-card", class extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" }).innerHTML = "<style>:host{display:block;background:var(--card-background-color);border-radius:12px;border:1px solid var(--divider-color);overflow:hidden}</style><slot></slot>";
+      }
+    });
+    document.querySelector("partial-panel-resolver").remove();
+    const grid = document.createElement("div");
+    grid.style.cssText = "display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;padding:12px;background:var(--primary-background-color);min-height:100%;box-sizing:border-box";
+    document.body.prepend(grid);
+    for (const cfg of JSON.parse(q.get("cards"))) {
+      const card = document.createElement("digital-twin-card");
+      card.setConfig(cfg);
+      // Like a masonry column: a fixed width, the height comes from the card.
+      card.style.cssText = "display:block;width:440px";
+      grid.appendChild(card);
+      cards.push(card);
+    }
+  }
+
   function publish() {
-    panel.hass = hass();
+    const h = hass();
+    if (panel.isConnected) panel.hass = h;
+    for (const c of cards) c.hass = h;
   }
   panel.narrow = window.innerWidth < 870;
   panel.panel = { title: "Digital Twin", config: {} };

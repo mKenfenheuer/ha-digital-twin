@@ -305,6 +305,7 @@ input.switch, .switchrow input[type=checkbox] { width: 36px; height: 20px; accen
 .dt-roofs.faint { opacity: .35; }
 .dt-roof polygon { opacity: .85; stroke: #7a3424; stroke-width: 3; }
 .dt-roof path { stroke: #7a3424; stroke-width: 4; fill: none; }
+.dt-roof .dt-downpipe { fill: #9ea3a8; stroke: #52525b; stroke-width: 2; }
 .dt-wall polygon { fill: var(--dt-wall); }
 .dt-wall .dt-hit { stroke: transparent; }
 .dt-wall.sel polygon { fill: var(--dt-accent); }
@@ -352,6 +353,7 @@ input.switch, .switchrow input[type=checkbox] { width: 36px; height: 20px; accen
 .lenedit input { width: 130px; height: 36px; padding: 0 10px; border: 2px solid var(--dt-accent); border-radius: 8px; background: var(--dt-card); color: var(--dt-text); font: inherit; font-size: 15px; text-align: center; box-shadow: var(--dt-elev); outline: none; }
 .lenedit span { font-size: 11px; color: var(--dt-text2); background: var(--dt-card); padding: 1px 6px; border-radius: 6px; }
 .dt-measure { text-anchor: middle; fill: var(--dt-accent); font-weight: 600; paint-order: stroke; stroke: var(--dt-card); stroke-width: .35em; stroke-linejoin: round; pointer-events: none; }
+.dt-index { text-anchor: middle; fill: var(--dt-text); font-weight: 700; paint-order: stroke; stroke: var(--dt-card); stroke-width: .35em; stroke-linejoin: round; pointer-events: none; }
 
 .dt-dev { cursor: pointer; }
 /* Markers look like HA tile icons: tinted circle + coloured icon. */

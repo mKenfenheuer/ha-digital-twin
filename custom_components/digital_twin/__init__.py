@@ -30,6 +30,7 @@ from .store import TwinStore
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
+CARD_URL = f"{STATIC_URL}/digital-twin-card.js?v={VERSION}"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -61,6 +62,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         require_admin=options.get(CONF_REQUIRE_ADMIN, DEFAULT_REQUIRE_ADMIN),
         config={"version": VERSION},
     )
+    # The dashboard card: loaded on every dashboard, so "custom:digital-twin-card" works.
+    frontend.add_extra_js_url(hass, CARD_URL)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
@@ -68,6 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Remove the sidebar panel."""
     frontend.async_remove_panel(hass, PANEL_URL_PATH)
+    frontend.remove_extra_js_url(hass, CARD_URL)
     return True
 
 

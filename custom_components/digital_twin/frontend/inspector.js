@@ -326,14 +326,18 @@ export function elementSections(p, level, el) {
       schema = [
         S.select("style", "Style", ROOF_STYLES),
         S.num("pitch", "Pitch", { step: 1, min: 0, max: 75, unit: "°" }),
-        S.num("overhang", "Overhang", { step: 5, min: 0, unit: "cm" }),
+        S.num("overhang", "Overhang", { step: 5, min: 0, unit: "cm", helper: "How far the roof reaches past the outline on every side. Empty: 40 cm" }),
+        S.text("overhang_sides", "Overhang per side", { helper: "Optional, in cm for the sides S1, S2 … shown on the plan, e.g. 40, 80, 40, 80 (eaves 40 cm, gable ends 80 cm). Sides left out use the overhang above." }),
         S.bool("rotate", "Turn ridge by 90°"),
-        S.text("wall_edges", "Sides against a wall", { helper: "Hip roof: numbers of the sides in drawing order that run along a wall, e.g. 3. No slope rises from them (bay windows, lean-to roofs)." }),
+        S.text("wall_edges", "Sides against a wall", { helper: "Hip and pyramid roofs: numbers of the sides (S1, S2 … on the plan) that run along a wall, e.g. 3. No slope rises from them (bay windows, lean-to roofs)." }),
+        S.select("gutter", "Gutters", { "": "Along the eaves", none: "None" }),
+        S.text("downpipes", "Downpipes at corners", { helper: "Corners (C1, C2 … on the plan) with a downpipe, e.g. 1, 3. Corners left out have none." }),
+        S.color("gutter_color", "Gutter colour"),
         S.num("base", "Base height", { step: 10, unit: "cm", helper: `Empty: ${level.kind === "roof" ? "0" : level.height} cm above the level` }),
         S.num("opacity", "Opacity", { step: 0.1, min: 0.1, max: 1 }),
         S.color("color", "Colour"),
       ];
-      note = "Gable roofs need exactly 4 corners. Hip roofs work on any convex outline: every side gets its own slope, except the sides against a wall.";
+      note = "Gable roofs need exactly 4 corners. Hip roofs work on any convex outline: every side gets its own slope, except the sides against a wall. Pyramid roofs rise to one tip: in the middle of the sides against a wall (half a pyramid on a bay), otherwise in the centre.";
       break;
     case "label":
       schema = [S.text("text", "Text"), S.num("size", "Size", { step: 5, min: 5, unit: "cm" })];

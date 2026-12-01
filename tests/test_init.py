@@ -152,3 +152,20 @@ async def test_layout_persists(hass: HomeAssistant, hass_ws_client, hass_storage
     await client.receive_json()
     await hass.async_block_till_done()
     assert hass_storage[DOMAIN]["data"]["levels"][0]["name"] == "Ground floor"
+
+
+async def test_card_module_loaded_on_dashboards(hass: HomeAssistant, hass_client) -> None:
+    """The dashboard card is added as an extra frontend module and served."""
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+
+    entry = await _setup(hass)
+    urls = hass.data[DATA_EXTRA_MODULE_URL].urls
+    assert any("/digital_twin_static/digital-twin-card.js" in u for u in urls)
+    client = await hass_client()
+    resp = await client.get("/digital_twin_static/digital-twin-card.js")
+    assert resp.status == 200
+    assert "digital-twin-card" in await resp.text()
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not any("digital-twin-card.js" in u for u in hass.data[DATA_EXTRA_MODULE_URL].urls)

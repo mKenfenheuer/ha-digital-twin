@@ -18,12 +18,15 @@ import {
   emptyConfig,
   esc,
   levelBounds,
+  storeyIndex,
   newElement,
   newLevel,
+  normalizeConfig,
   openingGeometry,
   pointInPolygon,
   projectOnSegment,
   roomSensors,
+  tapTarget,
   snapTo,
   stateOf,
   uid,
@@ -127,7 +130,6 @@ const ROOM_MODES = {
   none: "Plain",
 };
 
-const TOGGLE_DOMAINS = new Set(["light", "switch", "fan", "input_boolean", "siren", "humidifier"]);
 const PLACEABLE_DOMAINS = new Set([
   "light", "switch", "fan", "climate", "cover", "media_player", "camera", "lock", "vacuum",
   "valve", "water_heater", "humidifier", "lawn_mower",
@@ -150,16 +152,6 @@ const store = {
     }
   },
 };
-
-function normalize(config) {
-  const c = { ...emptyConfig(), ...(config || {}) };
-  c.settings = { ...DEFAULT_SETTINGS, ...(c.settings || {}) };
-  c.levels = (c.levels || []).map((l) => {
-    const base = newLevel(l.kind || "floor", l.name);
-    return { ...base, ...l, background: { ...base.background, ...(l.background || {}) }, elements: l.elements || [] };
-  });
-  return c;
-}
 
 function setPath(obj, path, value) {
   const keys = path.split(".");
@@ -384,7 +376,7 @@ class DigitalTwinPanel extends HTMLElement {
   }
 
   _loadConfig(data, keepView = false) {
-    this._config = normalize(data);
+    this._config = normalizeConfig(data);
     this._savedJson = this._json();
     this._undo = [];
     this._redo = [];
@@ -707,9 +699,20 @@ class DigitalTwinPanel extends HTMLElement {
       html = this._fabHtml();
     } else if (v === "3d") {
       const o = this._opts3d;
-      const levels = [...cfg.levels].filter((l) => l.show_in_3d !== false).sort((a, b) => (a.elevation || 0) - (b.elevation || 0));
+      // One choice per storey: levels at the same height (garden, ground floor, garage) belong together.
+      const levels = cfg.levels.filter((l) => l.show_in_3d !== false);
+      const storey = storeyIndex(levels);
+      const storeys = [];
+      for (const l of [...levels].sort((a, b) => storey.get(a.id) - storey.get(b.id) || (a.kind === "garden") - (b.kind === "garden"))) {
+        (storeys[storey.get(l.id)] ||= []).push(l);
+      }
       const focusOpts = [`<option value="">All levels</option>`]
-        .concat(levels.map((l) => `<option value="${l.id}" ${o.focusId === l.id ? "selected" : ""}>Up to ${esc(l.name)}</option>`))
+        .concat(
+          storeys.map((group) => {
+            const sel = group.some((l) => l.id === o.focusId) ? "selected" : "";
+            return `<option value="${group[0].id}" ${sel}>Up to ${esc(group.map((l) => l.name).join(" + "))}</option>`;
+          })
+        )
         .join("");
       html = `<div class="card panel3d">
           <label class="fld"><span class="flabel">Show</span><select data-o3="focusId">${focusOpts}</select></label>
@@ -719,7 +722,7 @@ class DigitalTwinPanel extends HTMLElement {
           ${this._switch("labels", "Labels", o.labels)}
           ${this._switch("underground", "Underground lines", o.underground)}
         </div>
-        <div class="fab">${iconButton('data-action="reset-camera"', I.mdiRestore, "Reset camera")}</div>`;
+        <div class="fab">${iconButton('data-action="copy-card"', I.mdiContentCopy, "Copy this view as a dashboard card")}${iconButton('data-action="reset-camera"', I.mdiRestore, "Reset camera")}</div>`;
       if (this._error3d) {
         html += `<div class="empty"><div class="card empty-card">${svgIcon(I.mdiAlertCircleOutline, "hero")}<h1>3D is not available</h1><p>${esc(this._error3d)}</p></div></div>`;
       }
@@ -1293,6 +1296,8 @@ class DigitalTwinPanel extends HTMLElement {
         return this._scheduleDraw();
       case "reset-camera":
         return this._twin && this._twin.resetCamera();
+      case "copy-card":
+        return this._copyCard();
       case "reload":
         return this._hass.callWS({ type: "digital_twin/get" }).then((d) => this._loadConfig(d, true));
       case "toggle-side":
@@ -1342,6 +1347,40 @@ class DigitalTwinPanel extends HTMLElement {
     if (id && this._narrow) this._sideOpen = true;
     this._renderSide();
     this._scheduleDraw();
+  }
+
+  /** Copy the current 3D view as YAML for a Digital Twin dashboard card. */
+  async _copyCard() {
+    if (!this._twin) return;
+    const o = this._opts3d;
+    const cam = this._twin.cameraState();
+    const focus = this._config.levels.find((l) => l.id === o.focusId);
+    const lines = ["type: custom:digital-twin-card", "view: 3d"];
+    if (focus) lines.push(`level: ${JSON.stringify(focus.name)}`);
+    if (!o.showRoof) lines.push("roof: false");
+    if ((o.cut ?? 1) < 1) lines.push(`cut: ${o.cut}`);
+    if (o.explode) lines.push(`explode: ${o.explode}`);
+    if (!o.labels) lines.push("labels: false");
+    lines.push("camera:", `  position: [${cam.position.join(", ")}]`, `  target: [${cam.target.join(", ")}]`);
+    const text = lines.join("\n") + "\n";
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch (e) {
+      // Without a secure context (plain http) the clipboard API is missing.
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      this.shadowRoot.appendChild(ta);
+      ta.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch (e2) {
+        ok = false;
+      }
+      ta.remove();
+    }
+    this._toast(ok ? "Card copied. In a dashboard: add a Manual card and paste it." : `Copy this into a Manual card: ${text}`);
   }
 
   _toast(message) {
@@ -1506,7 +1545,7 @@ class DigitalTwinPanel extends HTMLElement {
     const file = this.$file.files[0];
     if (!file) return;
     try {
-      const data = normalize(JSON.parse(await file.text()));
+      const data = normalizeConfig(JSON.parse(await file.text()));
       this._mutate(() => {
         this._config.levels = data.levels;
         this._config.settings = data.settings;
@@ -1678,21 +1717,8 @@ class DigitalTwinPanel extends HTMLElement {
   _tap(id, long = false) {
     const found = this._findElement(id);
     if (!found) return;
-    const { el } = found;
     const h = this._hass;
-    let entity = null;
-    let toggle = false;
-    if (el.type === "device") {
-      entity = el.entity;
-      const action = el.tap_action || "auto";
-      if (action === "none" && !long) return;
-      toggle = !long && (action === "toggle" || (action === "auto" && TOGGLE_DOMAINS.has(domainOf(entity))));
-    } else if (el.type === "door") entity = el.entity || el.lock_entity;
-    else if (el.type === "window") entity = el.entity || el.cover_entity;
-    else if (el.type === "room") {
-      const s = roomSensors(h, el);
-      entity = s.climate || s.temp || s.humidity || s.motion;
-    }
+    const { entity, toggle } = tapTarget(h, found.el, long);
     if (!entity) return;
     if (toggle) h.callService("homeassistant", "toggle", { entity_id: entity });
     else this._moreInfo(entity);

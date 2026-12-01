@@ -21,6 +21,7 @@ A custom integration that adds a sidebar panel to Home Assistant. You draw your 
 - Supply lines for electricity, PV, battery, gas, water, heating, waste water and data show the flow and its direction. They run underground, on the surface or as an overhead line on poles, and connect automatically to matching devices and poles.
 - Sun and moon are placed from `sun.sun` and the home location, including the moon phase. The sun lights the day, moonlight the night, both with shadows; lamps cast light through windows and doors.
 - Weather from a `weather.*` entity: clouds, rain, snow (snow lies only on roofs, lawn, trees and hedges), hail, fog, thunderstorms and wind.
+- A dashboard card shows the house in 3D or as a plan from a preset view: overview, from above, or from one side.
 
 The panel follows the Home Assistant UI. It uses the app toolbar, view tabs, Material Design Icons, `ha-form` with the entity, area and floor selectors, the theme and state colours, the more-info dialog and HA's notifications. Light and dark themes work without extra settings.
 
@@ -62,7 +63,7 @@ Open **Digital Twin** in the sidebar and choose **Edit** (administrators only). 
 - create one level per Home Assistant floor with *Use my Home Assistant floors*, or
 - load the demo house to try everything out.
 
-All levels share one coordinate system in centimetres. Draw the garage, the roof and the garden in the same place as the house, so that everything lines up in 3D. Use the level's *elevation* to stack it (for example ground floor 0 cm, upper floor 290 cm, roof 580 cm). A garden level slightly below 0 (for example −5 cm) avoids flickering with the house floor.
+All levels share one coordinate system in centimetres. Draw the garage, the roof and the garden in the same place as the house, so that everything lines up in 3D. Use the level's *elevation* to stack it (for example ground floor 0 cm, upper floor 290 cm, roof 580 cm). A garden level slightly below 0 (for example −5 cm) avoids flickering with the house floor. Levels whose elevations differ by 50 cm or less form one storey: the garden, the ground floor and the garage stay together when you pull the levels apart in 3D, and each one shows the others dimmed in the plan.
 
 ### Tools
 
@@ -75,7 +76,7 @@ All levels share one coordinate system in centimetres. Draw the garage, the roof
 | Door / Window | Click on a wall. Drag them along the wall later. |
 | Device | Click to place, then pick the entity. |
 | Garden | Lawn, beds, hedges, paths, terrace, driveway, pool, stairs, balcony, stairwell / floor opening, carport, furniture. |
-| Tree, Roof, Text | Trees, roofs (gable, hip, shed, flat), labels. |
+| Tree, Roof, Text | Trees, roofs (gable, hip, pyramid, shed, flat) with gutters and downpipes, labels. |
 | PV | Draw the PV area on the roof. The first edge you draw sets the module rows (usually the eaves). |
 | Line | Supply lines: electricity, PV, battery, gas, water, heating, waste water, data. Negative height means underground; in 3D these show with *Underground lines* switched on. |
 
@@ -84,6 +85,15 @@ All levels share one coordinate system in centimetres. Draw the garage, the roof
 - **Stairs**: draw a rectangle on the lower floor. The first edge you draw is where the stairs start. Choose *Straight* or *Half turn with landing*; with a half turn the first flight runs on the side of the first point and the landing is at the far end. The stairs rise up to the next floor unless you set the total rise. Free sides get a handrail; sides along a wall do not.
 - **Stairwell / floor opening**: draw it on the upper floor above the stairs. It cuts a hole into the floor slab and puts a railing around it. List sides that need no railing (for example where the stairs arrive) under *Sides without railing*.
 - **Balcony**: draw the outline on the floor it belongs to. It becomes a slab at floor height with a glass railing on every side that does not run along a wall.
+
+### Roofs, gutters and downpipes
+
+- **Styles**: gable (4 corners), hip (any convex outline, every side gets its own slope), pyramid (all faces rise to one tip) and shed or flat roofs.
+- **Bay roofs**: list the sides that run along the house under *Sides against a wall*. A hip roof then rises towards the wall; a pyramid roof becomes half a pyramid with its tip in the middle of the wall.
+- **Overhang**: *Overhang* in cm applies to every side. *Overhang per side* sets each side on its own, for example `40, 80, 40, 80` for 40 cm at the eaves and 80 cm at the gable ends.
+- **Gutters** run along the eaves of every pitched roof; set *Gutters* to *None* to leave them out. Where two roofs meet, the gutter stops at the valley.
+- **Downpipes**: list the corners under *Downpipes at corners*, for example `1, 3`. Corners left out have none. The pipe runs from the gutter back to the wall and down to the ground.
+- The selected roof shows its corners (C1, C2 …) and sides (S1, S2 …) on the plan, so you can find the numbers.
 
 ### Exact lengths and units
 
@@ -124,6 +134,33 @@ The sun and moon use the home location from *Settings → System → General*. N
 - **3D**: rotate with one finger or the left mouse button, pan with two fingers or the right button, zoom with the wheel or a pinch. Show only the levels up to a chosen floor, pull the levels apart, or hide the roof. The *height cut* slices the house horizontally from the top down: through the roof (rooms under the roof stay visible), then storey by storey. Doors, windows and shutters are cut, not shortened, so their state stays correct.
 - Tapping a lamp or switch toggles it; other devices open Home Assistant's details dialog. A long press always opens the details dialog. You can change this per device.
 - Labels that would overlap are hidden. Room names have priority over values.
+
+### Dashboard card
+
+The integration adds the card *Digital Twin* to every dashboard. It shows the house in 3D or as a plan, from a preset view:
+
+```yaml
+type: custom:digital-twin-card
+view: 3d            # 3d or plan
+preset: top         # overview, top (bird's eye), north, east, south, west
+level: Erdgeschoss  # optional: 3D shows this storey and everything below it; the plan shows this level
+```
+
+| Option | Meaning |
+| --- | --- |
+| `title` | Title above the view. |
+| `elevation` | Camera angle in degrees, 90 looks straight down. Overrides the preset. |
+| `azimuth` | Compass direction the camera looks from (0 north, 90 east …). Overrides the preset. |
+| `zoom` | Above 1 comes closer, below 1 moves away. |
+| `roof`, `trees` | `on` or `off`. Automatic hides both when you look down at one level. |
+| `cut`, `explode`, `labels`, `underground` | As in the 3D view of the panel. |
+| `interactive` | `true` lets you turn and zoom the view. Off by default, so the page scrolls normally. |
+| `auto_rotate` | `true` turns the house slowly. |
+| `height` | For example `400px`. Without it the card is 16:10, or as large as its place in a sections dashboard. |
+| `camera` | `position` and `target` in metres, for an exact view. |
+| `hide_open_button` | Hides the button that opens the panel. |
+
+To get an exact view, turn the 3D view in the panel as you like and press *Copy this view as a dashboard card*. Paste the result into a *Manual* card. Taps on devices work as in the panel.
 
 ## Data
 

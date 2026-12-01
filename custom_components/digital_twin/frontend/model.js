@@ -36,7 +36,8 @@ export const SHAPE_KINDS = {
 
 export const ROOF_STYLES = {
   gable: "Gable",
-  hip: "Hip / pyramid",
+  hip: "Hip",
+  pyramid: "Pyramid (one tip)",
   shed: "Shed (mono-pitch)",
   flat: "Flat",
 };
@@ -104,6 +105,49 @@ export const DEFAULT_SETTINGS = {
 
 export function emptyConfig() {
   return { revision: 0, settings: { ...DEFAULT_SETTINGS }, levels: [] };
+}
+
+// Levels whose elevations lie within this many cm form one storey, so the garden,
+// the ground floor and the garage stay together.
+const STOREY_TOLERANCE = 50;
+
+/** Map of level id -> storey index (0 = lowest), grouping nearly equal elevations. */
+export function storeyIndex(levels) {
+  const sorted = [...levels].sort((a, b) => (a.elevation || 0) - (b.elevation || 0));
+  const out = new Map();
+  let idx = -1;
+  let start = -Infinity;
+  for (const l of sorted) {
+    const e = l.elevation || 0;
+    if (e - start > STOREY_TOLERANCE) {
+      idx++;
+      start = e;
+    }
+    out.set(l.id, idx);
+  }
+  return out;
+}
+
+/** Levels drawn dimmed below a plan: the chosen underlay plus every other level on the same storey. */
+export function ghostLevels(level, levels) {
+  const storey = storeyIndex(levels);
+  const mine = storey.get(level.id);
+  const out = levels.filter(
+    (l) => l.id !== level.id && l.kind !== "roof" && (l.id === level.underlay || storey.get(l.id) === mine)
+  );
+  // The garden lies below everything else.
+  return out.sort((a, b) => (b.kind === "garden") - (a.kind === "garden"));
+}
+
+/** Fill in defaults for a stored layout. */
+export function normalizeConfig(config) {
+  const c = { ...emptyConfig(), ...(config || {}) };
+  c.settings = { ...DEFAULT_SETTINGS, ...(c.settings || {}) };
+  c.levels = (c.levels || []).map((l) => {
+    const base = newLevel(l.kind || "floor", l.name);
+    return { ...base, ...l, background: { ...base.background, ...(l.background || {}) }, elements: l.elements || [] };
+  });
+  return c;
 }
 
 export function newLevel(kind = "floor", name = "", elevation = 0) {
@@ -274,10 +318,7 @@ export function levelBounds(level, levels = []) {
     }
   };
   consider(level);
-  if (level.underlay) {
-    const under = levels.find((l) => l.id === level.underlay);
-    if (under) consider(under);
-  }
+  for (const under of ghostLevels(level, levels)) consider(under);
   if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 1200, maxY: 900 };
   return { minX, minY, maxX, maxY };
 }
@@ -364,6 +405,26 @@ function firstInArea(hass, areaId, test) {
 const numeric = (st) => st && !Number.isNaN(parseFloat(st.state));
 
 /** Sensors used to colour a room: explicit choice first, then the room's area. */
+const TOGGLE_DOMAINS = new Set(["light", "switch", "fan", "input_boolean", "siren", "humidifier"]);
+
+/** What a tap on an element does: { entity, toggle } (entity null: nothing). */
+export function tapTarget(hass, el, long = false) {
+  let entity = null;
+  let toggle = false;
+  if (el.type === "device") {
+    entity = el.entity;
+    const action = el.tap_action || "auto";
+    if (action === "none" && !long) return { entity: null, toggle: false };
+    toggle = !long && (action === "toggle" || (action === "auto" && TOGGLE_DOMAINS.has(domainOf(entity))));
+  } else if (el.type === "door") entity = el.entity || el.lock_entity;
+  else if (el.type === "window") entity = el.entity || el.cover_entity;
+  else if (el.type === "room") {
+    const s = roomSensors(hass, el);
+    entity = s.climate || s.temp || s.humidity || s.motion;
+  }
+  return { entity: entity || null, toggle };
+}
+
 export function roomSensors(hass, room) {
   const area = room.area_id;
   const dc = (st) => st.attributes.device_class;
@@ -575,6 +636,43 @@ export function offsetPolygon(pts, d) {
   });
 }
 
+/** Overhang (cm) of every side of a roof: "Overhang per side" in drawing order, else the overhang. */
+export function roofOverhangs(roof) {
+  const n = (roof.points || []).length;
+  const all = roof.overhang ?? 40;
+  const per = String(roof.overhang_sides ?? "")
+    .split(/[\s,;]+/)
+    .filter(Boolean)
+    .map(Number);
+  return Array.from({ length: n }, (_, i) => (Number.isFinite(per[i]) ? per[i] : all));
+}
+
+/** Roof outline including the overhang, which may differ from side to side. */
+export function roofOutline(roof) {
+  const pts = roof.points || [];
+  const d = roofOverhangs(roof);
+  if (pts.length < 3) return pts;
+  if (d.every((v) => v === d[0])) return offsetPolygon(pts, d[0]);
+  const ccw = polygonArea(pts) > 0 ? 1 : -1;
+  const n = pts.length;
+  // Each side moves outwards by its own overhang; corners are where neighbouring sides meet.
+  const lines = pts.map((p, i) => {
+    const q = pts[(i + 1) % n];
+    const l = dist(p, q) || 1;
+    const u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+    const nn = [u[1] * ccw, -u[0] * ccw];
+    return { p: [p[0] + nn[0] * d[i], p[1] + nn[1] * d[i]], u };
+  });
+  return pts.map((p, i) => {
+    const A = lines[(i - 1 + n) % n];
+    const B = lines[i];
+    const den = A.u[0] * B.u[1] - A.u[1] * B.u[0];
+    if (Math.abs(den) < 1e-6) return B.p;
+    const t = ((B.p[0] - A.p[0]) * B.u[1] - (B.p[1] - A.p[1]) * B.u[0]) / den;
+    return [A.p[0] + A.u[0] * t, A.p[1] + A.u[1] * t];
+  });
+}
+
 /** Ridge of a 4-point gable roof, along the longer side unless rotated. */
 export function gableRidge(el) {
   const [a, b, c, d] = el.points;
@@ -638,8 +736,8 @@ export function isConvex(poly) {
  * [{ poly, plane: { a, b, c } }] with height = a·x + b·y + c above the base,
  * or null for concave outlines.
  */
-export function hipFaces(roof, overhang = roof.overhang ?? 40) {
-  const base = offsetPolygon(roof.points || [], overhang);
+export function hipFaces(roof, overhang) {
+  const base = overhang === undefined ? roofOutline(roof) : offsetPolygon(roof.points || [], overhang);
   if (base.length < 3 || !isConvex(base)) return null;
   const tan = Math.tan(((roof.pitch ?? 35) * Math.PI) / 180);
   const sgn = polygonArea(base) > 0 ? 1 : -1;
@@ -666,11 +764,109 @@ export function hipFaces(roof, overhang = roof.overhang ?? 40) {
   return faces;
 }
 
+/**
+ * Faces of a pyramid roof: every sloped side rises to one tip. The tip sits in the
+ * middle of the sides against a wall (a bay leaning on the house: half a pyramid),
+ * otherwise in the centre. Its height gives the faces the pitch on average.
+ */
+export function pyramidFaces(roof, overhang) {
+  const base = overhang === undefined ? roofOutline(roof) : offsetPolygon(roof.points || [], overhang);
+  if (base.length < 3 || !isConvex(base)) return null;
+  const walls = roofWallEdges(roof);
+  const edges = base.map((p, i) => [p, base[(i + 1) % base.length], i]);
+  const wallEdges = edges.filter(([, , i]) => walls.has(i));
+  const sloped = edges.filter(([, , i]) => !walls.has(i));
+  if (!sloped.length) return null;
+  let tip;
+  if (wallEdges.length) {
+    const mids = wallEdges.map(([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+    tip = [mids.reduce((s, m) => s + m[0], 0) / mids.length, mids.reduce((s, m) => s + m[1], 0) / mids.length];
+  } else {
+    tip = polygonCentroid(base);
+  }
+  const tan = Math.tan(((roof.pitch ?? 35) * Math.PI) / 180);
+  const H = (sloped.reduce((s, [a, b]) => s + distToLine(tip, a, b), 0) / sloped.length) * tan;
+  const faces = [];
+  for (const [p, q] of sloped) {
+    // Plane z = a·x + b·y + c through p and q (height 0) and the tip (height H).
+    const ux = q[0] - p[0];
+    const uy = q[1] - p[1];
+    const d = ux * (tip[1] - p[1]) - uy * (tip[0] - p[0]);
+    if (Math.abs(d) < 1e-6) continue;
+    const a = (-uy * H) / d;
+    const b = (ux * H) / d;
+    faces.push({ poly: [p, q, tip], plane: { a, b, c: -(a * p[0] + b * p[1]) } });
+  }
+  return faces.length ? faces : null;
+}
+
+/** Faces with their planes for hip roofs over any outline and for pyramid roofs, or null. */
+export function roofFaces(roof, overhang) {
+  if (roof.style === "pyramid") return pyramidFaces(roof, overhang);
+  if (roof.style === "hip" && ((roof.points || []).length !== 4 || roofWallEdges(roof).size)) return hipFaces(roof, overhang);
+  return null;
+}
+
+/**
+ * Gutters and downpipes of a roof in plan coordinates. Gutters run along the eaves
+ * (sides where the roof surface stays at its base height); flat roofs have none.
+ * Downpipes stand at the corners listed in roof.downpipes (1 = first point drawn),
+ * at the wall below the gutter.
+ */
+export function roofDrainage(roof) {
+  const none = { gutters: [], pipes: [] };
+  const pts = roof.points || [];
+  if (roof.style === "flat" || roof.gutter === "none" || pts.length < 3) return none;
+  const base = roofOutline(roof);
+  const walls = roofWallEdges(roof);
+  const n = base.length;
+  const eave = base.map((p, i) => {
+    if (walls.has(i)) return false;
+    const q = base[(i + 1) % n];
+    const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    return [p, mid, q].every((x) => roofHeightAt(roof, x) < 1);
+  });
+  const gutters = base.map((p, i) => (eave[i] ? [p, base[(i + 1) % n]] : null)).filter(Boolean);
+  const pipes = [];
+  const corners = String(roof.downpipes ?? "")
+    .split(/[\s,;]+/)
+    .filter(Boolean)
+    .map((v) => Math.round(Number(v)) - 1);
+  const ccw = polygonArea(pts) > 0 ? 1 : -1;
+  for (const i of new Set(corners)) {
+    if (!(i >= 0 && i < n)) continue;
+    // The gutter that ends or starts at this corner.
+    const prev = (i - 1 + n) % n;
+    const e = eave[i] ? [i, (i + 1) % n] : eave[prev] ? [i, prev] : null;
+    if (!e) continue;
+    const [c, other] = e;
+    const L = dist(base[c], base[other]) || 1;
+    const u = [(base[other][0] - base[c][0]) / L, (base[other][1] - base[c][1]) / L];
+    const inset = Math.min(15, L / 2);
+    const outlet = [base[c][0] + u[0] * inset, base[c][1] + u[1] * inset];
+    // At the wall: the outline corner, moved along the side and 6 cm out from the wall.
+    const w0 = pts[c];
+    const w1 = pts[other];
+    const Lw = dist(w0, w1) || 1;
+    const uw = [(w1[0] - w0[0]) / Lw, (w1[1] - w0[1]) / Lw];
+    const sideOut = other === (c + 1) % n ? 1 : -1;
+    const nw = [uw[1] * ccw * sideOut, -uw[0] * ccw * sideOut];
+    const wall = [w0[0] + uw[0] * inset + nw[0] * 6, w0[1] + uw[1] * inset + nw[1] * 6];
+    pipes.push({ corner: c, outlet, wall });
+  }
+  return { gutters, pipes };
+}
+
 /** Height (cm) of the roof surface above its base at plan point p. */
 export function roofHeightAt(roof, p) {
-  const base = offsetPolygon(roof.points, roof.overhang ?? 40);
+  const base = roofOutline(roof);
   const tan = Math.tan(((roof.pitch ?? 35) * Math.PI) / 180);
   if (roof.style === "flat") return 25;
+  if (roof.style === "pyramid") {
+    // The surface is the lowest of the face planes (the pyramid is convex).
+    const faces = pyramidFaces(roof);
+    if (faces) return Math.max(0, Math.min(...faces.map(({ plane: f }) => f.a * p[0] + f.b * p[1] + f.c)));
+  }
   const edges = base.map((q, i) => [q, base[(i + 1) % base.length]]);
   const walls = roofWallEdges(roof);
   let use = edges.filter((_, i) => !walls.has(i));

@@ -31,7 +31,9 @@ import {
   offsetPolygon,
   polygonArea,
   clipHalf,
-  hipFaces,
+  roofFaces,
+  roofDrainage,
+  roofOutline,
   isConvex,
   roofWallEdges,
   pointInPolygon,
@@ -48,6 +50,7 @@ import {
   round,
   stateOf,
   temperatureColor,
+  storeyIndex,
 } from "./model.js";
 import { gableRidge, lineFlow, openFraction, pvLive, roofUnder, roomLive, wallPieces } from "./render2d.js";
 
@@ -181,16 +184,16 @@ function splitRoof(tris) {
 
 /** Roof surfaces for gable, hip, shed and flat roofs: { top, topTris }. */
 function roofGeometry(el) {
-  const base = offsetPolygon(el.points, el.overhang ?? 40);
+  const base = roofOutline(el);
   const pitch = Math.tan(((el.pitch ?? 35) * Math.PI) / 180);
   const P = (p, h = 0) => [p[0], h, p[1]];
   const tris = [];
   if (el.style === "flat") {
     return { top: slabGeometry(base, 25), topTris: [[[0, 25, 0], [0, 25, 100], [100, 25, 0]]] };
   }
-  // Hip roofs over other outlines, or with sides against a wall (a bay).
-  if (el.style === "hip" && (base.length !== 4 || roofWallEdges(el).size)) {
-    const faces = hipFaces(el);
+  // Hip roofs over other outlines or with sides against a wall (a bay), and pyramids.
+  if (el.style === "pyramid" || (el.style === "hip" && (base.length !== 4 || roofWallEdges(el).size))) {
+    const faces = roofFaces(el);
     if (faces) {
       for (const { poly, plane } of faces) {
         const lift = (p) => P(p, plane.a * p[0] + plane.b * p[1] + plane.c);
@@ -275,7 +278,7 @@ function heightPlane([p, q, r], dh = 0) {
 /** The space under a convex roof: footprint half-planes plus its surface planes (absolute heights). */
 function roofVolume(el, baseAbs) {
   if (el.style === "flat") return null;
-  const poly = offsetPolygon(el.points, el.overhang ?? 40);
+  const poly = roofOutline(el);
   if (poly.length < 3 || !isConvex(poly)) return null;
   const sgn = polygonArea(poly) > 0 ? 1 : -1;
   const sides = poly.map((p, i) => {
@@ -483,6 +486,80 @@ export class Twin3D {
     this._fit();
   }
 
+  /**
+   * Point the camera at the visible house (the garden only if nothing else shows).
+   * view: { position: [x, y, z], target: [x, y, z] } in metres, or a direction:
+   * azimuth in compass degrees (0 = from the north, 180 = from the south; empty = the
+   * default diagonal) and elevation in degrees (90 = straight down). zoom > 1 comes closer.
+   */
+  setView({ position = null, target = null, azimuth = null, elevation = null, zoom = 1 } = {}) {
+    // The first fit also sizes the shadow cameras.
+    if (!this._fitted) this._fit();
+    if (position && target) {
+      this.controls.target.set(...target);
+      this.camera.position.set(...position);
+      this.controls.update();
+      return;
+    }
+    const box = new THREE.Box3();
+    const visible = this.levelGroups.filter((g) => g.visible);
+    for (const g of visible) if (g.userData.level.kind !== "garden") box.expandByObject(g);
+    if (box.isEmpty()) for (const g of visible) box.expandByObject(g);
+    if (box.isEmpty()) box.set(new THREE.Vector3(0, 0, 0), new THREE.Vector3(12, 3, 9));
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    let dir;
+    if (azimuth === null || azimuth === undefined || azimuth === "") {
+      const e = elevation ?? 40;
+      if (e >= 89.5) dir = new THREE.Vector3(0, 1, 0.0001);
+      else {
+        // The default diagonal, tilted to the requested elevation.
+        const flat = new THREE.Vector3(0.45, 0, 0.75).normalize();
+        const r = (e * Math.PI) / 180;
+        dir = new THREE.Vector3(flat.x * Math.cos(r), Math.sin(r), flat.z * Math.cos(r));
+      }
+    } else {
+      const north = this.config?.settings?.north || 0;
+      const a = ((azimuth - north) * Math.PI) / 180;
+      const r = (Math.min(89.9, elevation ?? 25) * Math.PI) / 180;
+      dir = new THREE.Vector3(Math.sin(a) * Math.cos(r), Math.sin(r), -Math.cos(a) * Math.cos(r));
+      // Straight down keeps north of the plan at the top.
+      if (r > 1.566) dir.set(0, 1, 0.0001);
+    }
+    dir.normalize();
+    // Fit the corners of the box into the view: x/y in the camera plane, z towards the camera.
+    const radius = Math.max(2, size.length() / 2);
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360);
+    const tanH = tanV * this.camera.aspect;
+    const fwd = dir.clone().negate();
+    const worldUp = Math.abs(dir.y) > 0.999 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+    const right = fwd.clone().cross(worldUp).normalize();
+    const camUp = right.clone().cross(fwd).normalize();
+    let need = 0;
+    for (const cx of [box.min.x, box.max.x]) {
+      for (const cy of [box.min.y, box.max.y]) {
+        for (const cz of [box.min.z, box.max.z]) {
+          const c = new THREE.Vector3(cx, cy, cz).sub(center);
+          const z = c.dot(dir);
+          need = Math.max(need, z + Math.abs(c.dot(right)) / tanH, z + Math.abs(c.dot(camUp)) / tanV);
+        }
+      }
+    }
+    const d = Math.max(2, need * 1.08) / Math.max(0.1, zoom || 1);
+    this.controls.target.copy(center);
+    this.camera.position.copy(center).addScaledVector(dir, d);
+    this.camera.near = Math.max(0.05, radius / 100);
+    this.camera.far = Math.max(this.camera.far, d * 6);
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
+
+  /** Current camera as { position, target } in metres (rounded), for a dashboard card. */
+  cameraState() {
+    const r = (v) => [v.x, v.y, v.z].map((n) => Math.round(n * 100) / 100);
+    return { position: r(this.camera.position), target: r(this.controls.target) };
+  }
+
   dispose() {
     this.stop();
     this._resize.disconnect();
@@ -508,7 +585,7 @@ export class Twin3D {
   _rebuildIfNeeded() {
     if (!this.config) return;
     const o = this.options;
-    const key = JSON.stringify([this.config.levels, this.config.settings, o.explode, o.cut, o.showRoof, !!o.underground]);
+    const key = JSON.stringify([this.config.levels, this.config.settings, o.explode, o.cut, o.showRoof, !!o.underground, o.trees !== false]);
     if (key === this._buildKey) return;
     this._buildKey = key;
     this._build();
@@ -554,6 +631,8 @@ export class Twin3D {
     const levels = [...(this.config.levels || [])]
       .filter((l) => l.show_in_3d !== false)
       .sort((a, b) => (a.elevation || 0) - (b.elevation || 0));
+    // Downpipes end on the ground below the lowest level.
+    this._groundE = levels.length ? Math.min(0, levels[0].elevation || 0) : 0;
     // Height cut: a horizontal plane moving from the top of the house down.
     const house = levels.filter((l) => l.kind !== "garden");
     const cut = Math.max(0, Math.min(1, this.options.cut ?? 1));
@@ -573,11 +652,12 @@ export class Twin3D {
         elevation: l.elevation || 0,
         polys: l.elements
           .filter((e) => (e.type === "room" || (e.type === "roof" && this.options.showRoof)) && e.points?.length > 2)
-          .map((e) => offsetPolygon(e.points, (e.type === "roof" ? e.overhang ?? 40 : 0) + 30)),
+          .map((e) => offsetPolygon(e.type === "roof" ? roofOutline(e) : e.points, 30)),
       }));
-    // Exploding separates distinct elevations, so levels at the same height stay together.
-    const elevations = [...new Set(levels.map((l) => l.elevation || 0))].sort((a, b) => a - b);
-    const levelY = (l) => ((l.elevation || 0) + this.options.explode * elevations.indexOf(l.elevation || 0)) * S;
+    // Exploding separates storeys, so the garden, ground floor and garage stay together.
+    const storey = storeyIndex(levels);
+    this._storey = storey;
+    const levelY = (l) => ((l.elevation || 0) + this.options.explode * storey.get(l.id)) * S;
     this._cutPlane = Number.isFinite(this._cutE) ? new THREE.Plane(new THREE.Vector3(0, -1, 0), this._cutE * S) : null;
     // Roof volumes: walls reaching into a roof are trimmed along its slopes.
     this._roofClips = [];
@@ -605,15 +685,14 @@ export class Twin3D {
               planes.push(plane);
             }
           }
-          this._roofClips.push({ el: r, poly: offsetPolygon(r.points, r.overhang ?? 40), baseAbs: (l.elevation || 0) + baseCm, topAbs: (l.elevation || 0) + baseCm + maxH, planes, mats: new Map() });
+          this._roofClips.push({ el: r, poly: roofOutline(r), baseAbs: (l.elevation || 0) + baseCm, topAbs: (l.elevation || 0) + baseCm + maxH, planes, mats: new Map() });
         }
       }
     }
     levels.forEach((level) => {
-      const idx = elevations.indexOf(level.elevation || 0);
       const g = new THREE.Group();
       g.userData.level = level;
-      g.position.y = ((level.elevation || 0) + this.options.explode * idx) * S;
+      g.position.y = levelY(level);
       this.root.add(g);
       this.levelGroups.push(g);
       this._buildLevel(level, g);
@@ -639,7 +718,7 @@ export class Twin3D {
             this._shape(el, g, level);
             break;
           case "tree":
-            this._tree(el, g);
+            if (this.options.trees !== false) this._tree(el, g);
             break;
           case "wall":
             this._wall(el, level, g, wallH);
@@ -1406,6 +1485,75 @@ export class Twin3D {
     mesh.receiveShadow = true;
     g.add(mesh);
     this._pickable(mesh, el.id);
+    this._drainage(el, level, g, baseCm, baseAbs, volumes);
+  }
+
+  /** Gutters along the eaves and downpipes at the chosen corners, down to the ground. */
+  _drainage(el, level, g, baseCm, baseAbs, volumes) {
+    const { gutters, pipes } = roofDrainage(el);
+    if (!gutters.length) return;
+    const mat = new THREE.MeshStandardMaterial({
+      color: el.gutter_color || 0xa3a8ad,
+      roughness: 0.5,
+      metalness: 0.3,
+      clippingPlanes: this._cutPlane ? [this._cutPlane] : null,
+    });
+    // Parts of a gutter that run inside another roof (a valley) are left out.
+    const hidden = (x, y, h) =>
+      volumes.some(
+        (v) =>
+          h >= v.baseAbs - 10 &&
+          v.sides.every((sd) => sd.a * x + sd.b * y + sd.c <= 0) &&
+          v.planes.every((pl) => h <= pl.a * x + pl.b * y + pl.c - 2)
+      );
+    const group = new THREE.Group();
+    const up = new THREE.Vector3(0, 1, 0);
+    const tube = (a, b, r) => {
+      const A = new THREE.Vector3(a[0] * S, a[1] * S, a[2] * S);
+      const B = new THREE.Vector3(b[0] * S, b[1] * S, b[2] * S);
+      const d = B.clone().sub(A);
+      const len = d.length();
+      if (len < 0.01) return;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r * S, r * S, len, 10), mat);
+      m.position.copy(A).add(B).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(up, d.normalize());
+      m.castShadow = true;
+      group.add(m);
+    };
+    const gh = baseCm - 4;
+    for (const [p, q] of gutters) {
+      const L = dist(p, q);
+      const steps = Math.max(1, Math.ceil(L / 10));
+      let start = null;
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const x = p[0] + (q[0] - p[0]) * t;
+        const y = p[1] + (q[1] - p[1]) * t;
+        const off = hidden(x, y, baseAbs + gh);
+        if (!off && start === null) start = t;
+        if ((off || k === steps) && start !== null) {
+          const end = off ? (k - 1) / steps : t;
+          if (end > start) {
+            const at = (s) => [p[0] + (q[0] - p[0]) * s, gh, p[1] + (q[1] - p[1]) * s];
+            tube(at(start), at(end), 6);
+          }
+          start = null;
+        }
+      }
+    }
+    const ground = Math.min(0, this._groundE ?? 0) - (level.elevation || 0);
+    for (const { outlet, wall } of pipes) {
+      if (hidden(outlet[0], outlet[1], baseAbs + gh)) continue;
+      const path = [
+        [outlet[0], gh, outlet[1]],
+        [outlet[0], gh - 20, outlet[1]],
+        [wall[0], gh - 50, wall[1]],
+        [wall[0], ground, wall[1]],
+      ];
+      for (let i = 0; i < path.length - 1; i++) tube(path[i], path[i + 1], 4);
+    }
+    g.add(group);
+    this._pickable(group, el.id);
   }
 
   // ------------------------------------------------------------ energy
@@ -2324,9 +2472,11 @@ export class Twin3D {
 
   _applyFocus() {
     const focus = this.levelGroups.find((g) => g.userData.level.id === this.options.focusId);
-    const focusElev = focus ? focus.userData.level.elevation || 0 : Infinity;
+    // "Up to" a level shows its whole storey and everything below it.
+    const storey = this._storey || new Map();
+    const top = focus ? storey.get(focus.userData.level.id) ?? 0 : Infinity;
     for (const g of this.levelGroups) {
-      g.visible = (g.userData.level.elevation || 0) <= focusElev;
+      g.visible = (storey.get(g.userData.level.id) ?? 0) <= top;
     }
     this._shadowDirty = true;
   }

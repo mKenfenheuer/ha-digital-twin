@@ -37,8 +37,10 @@ import {
   stairLayout,
   railingEdges,
   heightToNextLevel,
-  hipFaces,
-  roofWallEdges,
+  roofFaces,
+  roofDrainage,
+  roofOutline,
+  ghostLevels,
 } from "./model.js";
 
 export { gableRidge };
@@ -320,9 +322,9 @@ function roofSvg(ctx, el, ghost) {
   if (el.style === "gable" && pts.length === 4) {
     const { ridgeA, ridgeB } = gableRidge(el);
     lines.push(`M${r1(ridgeA[0])} ${r1(ridgeA[1])}L${r1(ridgeB[0])} ${r1(ridgeB[1])}`);
-  } else if (el.style === "hip") {
+  } else if (el.style === "hip" || el.style === "pyramid") {
     // Hip lines: the borders between the faces (outline edges are drawn anyway).
-    const faces = pts.length !== 4 || roofWallEdges(el).size ? hipFaces(el, 0) : null;
+    const faces = roofFaces(el, 0);
     if (faces) {
       for (const { poly } of faces) lines.push(`M${poly.map((p) => `${r1(p[0])} ${r1(p[1])}`).join("L")}Z`);
     } else {
@@ -330,7 +332,11 @@ function roofSvg(ctx, el, ghost) {
       for (const p of pts) lines.push(`M${r1(p[0])} ${r1(p[1])}L${r1(c[0])} ${r1(c[1])}`);
     }
   }
-  return `<g class="dt-roof${sel}" data-id="${ghost ? "" : el.id}"><polygon points="${pointsAttr(pts)}" style="fill:${fill}"/><path d="${lines.join("")}"/></g>`;
+  // Downpipes: small circles at the wall below the gutter.
+  const pipes = roofDrainage(el)
+    .pipes.map(({ wall }) => `<circle class="dt-downpipe" cx="${r1(wall[0])}" cy="${r1(wall[1])}" r="5"/>`)
+    .join("");
+  return `<g class="dt-roof${sel}" data-id="${ghost ? "" : el.id}"><polygon points="${pointsAttr(pts)}" style="fill:${fill}"/><path d="${lines.join("")}"/>${pipes}</g>`;
 }
 
 // ------------------------------------------------------------------ walls and openings
@@ -553,7 +559,7 @@ export function roofUnder(level, el) {
   if (!el.points || el.points.length < 3) return null;
   const c = polygonCentroid(el.points);
   return (
-    level.elements.find((r) => r.type === "roof" && r.points?.length > 2 && pointInPolygon(c, offsetPolygon(r.points, r.overhang ?? 40))) || null
+    level.elements.find((r) => r.type === "roof" && r.points?.length > 2 && pointInPolygon(c, roofOutline(r))) || null
   );
 }
 
@@ -765,8 +771,7 @@ export function renderPlan(ctx) {
   const parts = [];
   if (ctx.mode === "edit") parts.push(gridSvg(ctx));
   if (ctx.mode === "edit" || level.background?.show_live) parts.push(backgroundSvg(level));
-  const under = ctx.levels.find((l) => l.id === level.underlay && l.id !== level.id);
-  if (under) parts.push(`<g class="dt-ghost">${levelLayers(ctx, under, true)}</g>`);
+  for (const under of ghostLevels(level, ctx.levels)) parts.push(`<g class="dt-ghost">${levelLayers(ctx, under, true)}</g>`);
   parts.push(levelLayers(ctx, level, false));
   if (ctx.mode === "edit") parts.push(editOverlay(ctx));
   return `<defs>${ctx.defs.join("")}</defs>${parts.join("")}`;
@@ -806,6 +811,24 @@ function editOverlay(ctx) {
         if (!closed && i === pts.length - 1) break;
         out.push(lengthLabel(ctx, pts[i], pts[(i + 1) % pts.length], `${el.id}:${i}`));
       }
+    }
+    if (el.type === "roof" && pts.length > 2) {
+      // Numbers of corners (C1 …) and sides (S1 …) for downpipes, wall sides and overhangs.
+      const c = polygonCentroid(pts);
+      const fs = 11 * ctx.px;
+      const tag = (p, away, text) => {
+        const dx = p[0] - c[0];
+        const dy = p[1] - c[1];
+        const l = Math.hypot(dx, dy) || 1;
+        const x = p[0] + (dx / l) * away;
+        const y = p[1] + (dy / l) * away;
+        return `<text class="dt-index" x="${r1(x)}" y="${r1(y)}" dy="0.35em" style="font-size:${r1(fs)}px">${text}</text>`;
+      };
+      pts.forEach((p, i) => {
+        const q = pts[(i + 1) % pts.length];
+        out.push(tag(p, 18 * ctx.px, `C${i + 1}`));
+        out.push(tag([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], -34 * ctx.px, `S${i + 1}`));
+      });
     }
     if (el.type === "tree") {
       out.push(
