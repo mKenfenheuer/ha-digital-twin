@@ -322,6 +322,14 @@ export function elementSections(p, level, el) {
         S.color("color", "Colour"),
       ];
       break;
+    case "column":
+      schema = [
+        S.num("size", "Diameter / width", { step: 5, min: 5, unit: "cm" }),
+        S.select("shape", "Shape", { round: "Round", square: "Square" }),
+        S.num("height", "Height", { step: 10, unit: "cm", helper: "Empty: up to the roof above, otherwise up to the ceiling" }),
+        S.color("color", "Colour"),
+      ];
+      break;
     case "roof":
       schema = [
         S.select("style", "Style", ROOF_STYLES),
@@ -379,7 +387,7 @@ export function elementSections(p, level, el) {
     default:
       break;
   }
-  const title = { wall: "Wall", room: "Room", door: "Door", window: "Window", device: "Device", shape: "Garden & surfaces", tree: "Tree", roof: "Roof", label: "Text", pv: "PV array", line: "Utility line" }[el.type];
+  const title = { wall: "Wall", room: "Room", door: "Door", window: "Window", device: "Device", shape: "Garden & surfaces", tree: "Tree", column: "Column", roof: "Roof", label: "Text", pv: "PV array", line: "Utility line" }[el.type];
   return [{ title, scope: "el", schema, note, actions: [...actions, ...common], closable: true }];
 }
 

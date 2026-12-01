@@ -33,6 +33,7 @@ import {
   clipHalf,
   roofFaces,
   roofDrainage,
+  columnHeight,
   roofOutline,
   isConvex,
   roofWallEdges,
@@ -720,6 +721,9 @@ export class Twin3D {
           case "tree":
             if (this.options.trees !== false) this._tree(el, g);
             break;
+          case "column":
+            this._column(el, level, g);
+            break;
           case "wall":
             this._wall(el, level, g, wallH);
             break;
@@ -1036,6 +1040,26 @@ export class Twin3D {
     g.add(group);
     if (id) this._pickable(group, id);
     return group;
+  }
+
+  /** A round or square column from the floor up to the roof above (or its own height). */
+  _column(el, level, g) {
+    const H = columnHeight(this.config.levels, level, el);
+    if (!(H > 0)) return;
+    const size = el.size || 20;
+    const geo =
+      el.shape === "square" ? new THREE.BoxGeometry(size * S, H * S, size * S) : new THREE.CylinderGeometry((size / 2) * S, (size / 2) * S, H * S, 24);
+    const mat = new THREE.MeshStandardMaterial({
+      color: el.color || 0xefebe4,
+      roughness: 0.7,
+      clippingPlanes: this._cutPlane ? [this._cutPlane] : null,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(el.x * S, (H / 2) * S, el.y * S);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+    this._pickable(m, el.id);
   }
 
   _tree(el, g) {

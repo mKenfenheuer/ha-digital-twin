@@ -305,6 +305,17 @@ function shapeSvg(ctx, el, ghost, level = ctx.level) {
   return `${s}</g>`;
 }
 
+function columnSvg(ctx, el, ghost) {
+  const s = el.size || 20;
+  const sel = ctx.selectedId === el.id ? " sel" : "";
+  const style = el.color ? ` style="fill:${esc(el.color)}"` : "";
+  const body =
+    el.shape === "square"
+      ? `<rect x="${r1(-s / 2)}" y="${r1(-s / 2)}" width="${r1(s)}" height="${r1(s)}"${style}/>`
+      : `<circle r="${r1(s / 2)}"${style}/>`;
+  return `<g class="dt-column${sel}" data-id="${ghost ? "" : el.id}" transform="translate(${r1(el.x)},${r1(el.y)})">${body}</g>`;
+}
+
 function treeSvg(ctx, el, ghost) {
   const r = el.r || 150;
   const sel = ctx.selectedId === el.id ? " sel" : "";
@@ -719,6 +730,7 @@ function levelLayers(ctx, level, ghost) {
   if (dev) out.push(`<g class="dt-glows">${dev.glows}</g>`);
   out.push(of("tree").map((e) => treeSvg(ctx, e, ghost)).join(""));
   out.push(of("wall").map((e) => wallSvg(ctx, level, e, ghost)).join(""));
+  out.push(of("column").map((e) => columnSvg(ctx, e, ghost)).join(""));
   out.push(of("window").map((e) => windowSvg(ctx, level, e, ghost)).join(""));
   out.push(of("door").map((e) => doorSvg(ctx, level, e, ghost)).join(""));
   const roofs = of("roof").map((e) => roofSvg(ctx, e, ghost)).join("");

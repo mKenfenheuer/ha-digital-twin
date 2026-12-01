@@ -301,6 +301,8 @@ input.switch, .switchrow input[type=checkbox] { width: 36px; height: 20px; accen
 .dt-tree .crown { fill: #4f8f45; opacity: .85; stroke: #3b6e33; stroke-width: 3; }
 .dt-tree .crown2 { fill: #63a957; opacity: .7; }
 .dt-tree .trunk { fill: #7c5a3a; }
+.dt-column circle, .dt-column rect { fill: #e7e2d8; stroke: var(--dt-wall); stroke-width: 3; }
+.dt-column.sel circle, .dt-column.sel rect { stroke: var(--dt-accent); stroke-width: 4; }
 .dt-tree.sel .crown { stroke: var(--dt-accent); stroke-width: 6; }
 .dt-roofs.faint { opacity: .35; }
 .dt-roof polygon { opacity: .85; stroke: #7a3424; stroke-width: 3; }

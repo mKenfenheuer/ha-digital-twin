@@ -84,6 +84,7 @@ const TOOLS = [
   { id: "shape", icon: I.mdiFlower, label: "Garden" },
   { id: "tree", icon: I.mdiTree, label: "Tree" },
   { id: "roof", icon: I.mdiHomeRoof, label: "Roof" },
+  { id: "column", icon: I.mdiPillar, label: "Column" },
   { id: "pv", icon: I.mdiSolarPanel, label: "PV" },
   { id: "line", icon: I.mdiVectorPolyline, label: "Line" },
   { id: "label", icon: I.mdiFormatText, label: "Text" },
@@ -116,6 +117,7 @@ const HINTS = {
   device: "Click to place a device, then choose its entity on the right",
   shape: "Draw lawn, beds, paths, terrace, pool … (choose the kind above)",
   tree: "Click to plant a tree",
+  column: "Click to place a column (for example under a canopy or a carport roof)",
   roof: "Draw the roof outline (4 corners for gable or hip roofs)",
   label: "Click to place a text label",
   pv: "Draw the PV area on the roof; the first edge is the module row (eaves) direction",
@@ -2116,7 +2118,7 @@ class DigitalTwinPanel extends HTMLElement {
       return;
     }
     const p = this._snap(world, e);
-    if (tool === "device" || tool === "tree" || tool === "label") {
+    if (tool === "device" || tool === "tree" || tool === "column" || tool === "label") {
       const el = newElement(tool, { x: p[0], y: p[1] });
       this._mutate(() => level.elements.push(el));
       this._select(el.id);
@@ -2377,7 +2379,7 @@ class DigitalTwinPanel extends HTMLElement {
       this._mutate(() => this._applyDrag(fake, [dx, dy], { shiftKey: true }));
       return undefined;
     }
-    const keys = { v: "select", w: "wall", r: "rect", p: "room", d: "door", n: "window", e: "device", g: "shape", t: "tree", o: "roof", s: "pv", l: "line" };
+    const keys = { v: "select", w: "wall", r: "rect", p: "room", d: "door", n: "window", e: "device", g: "shape", t: "tree", o: "roof", c: "column", s: "pv", l: "line" };
     if (!mod && keys[e.key]) return this._setTool(keys[e.key]);
     return undefined;
   }

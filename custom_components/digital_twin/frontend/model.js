@@ -181,6 +181,7 @@ export const ELEMENT_DEFAULTS = {
   },
   shape: { kind: "lawn", name: "", height: 0 },
   tree: { r: 150 },
+  column: { size: 20, shape: "round", color: "" },
   roof: { style: "gable", pitch: 35, overhang: 40, color: "", rotate: false },
   label: { text: "Label", size: 30 },
   pv: { name: "PV", entity: "", peak: 420, module_w: 113, module_h: 172, landscape: false, gap: 2, tilt: 0 },
@@ -294,6 +295,7 @@ export function elementPoints(el) {
       return el.points || [];
     case "device":
     case "tree":
+    case "column":
     case "label":
       return [[el.x, el.y]];
     default:
@@ -855,6 +857,30 @@ export function roofDrainage(roof) {
     pipes.push({ corner: c, outlet, wall });
   }
   return { gutters, pipes };
+}
+
+/**
+ * Height (cm above its level) of a column: its own height, else up to the lowest
+ * roof above it (on this level or a higher one), else up to the ceiling.
+ */
+export function columnHeight(levels, level, el) {
+  if (el.height) return el.height;
+  const elev = level.elevation || 0;
+  const p = [el.x, el.y];
+  let best = Infinity;
+  for (const l of levels) {
+    for (const r of l.elements) {
+      if (r.type !== "roof" || !r.points || r.points.length < 3) continue;
+      const base = (l.elevation || 0) + (r.base ?? (l.kind === "roof" ? 0 : l.height || 260));
+      if (base < elev + 50 || !pointInPolygon(p, roofOutline(r))) continue;
+      // The lowest roof point over the column's footprint, so its top stays under a sloped roof.
+      const h = (el.size || 20) / 2;
+      const under = [p, [p[0] - h, p[1] - h], [p[0] + h, p[1] - h], [p[0] + h, p[1] + h], [p[0] - h, p[1] + h]];
+      const low = r.style === "flat" ? 0 : Math.min(...under.map((q) => roofHeightAt(r, q)));
+      best = Math.min(best, base + low - 1);
+    }
+  }
+  return Number.isFinite(best) ? best - elev : level.height || 260;
 }
 
 /** Height (cm) of the roof surface above its base at plan point p. */

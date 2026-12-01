@@ -77,6 +77,7 @@ All levels share one coordinate system in centimetres. Draw the garage, the roof
 | Device | Click to place, then pick the entity. |
 | Garden | Lawn, beds, hedges, paths, terrace, driveway, pool, stairs, balcony, stairwell / floor opening, carport, furniture. |
 | Tree, Roof, Text | Trees, roofs (gable, hip, pyramid, shed, flat) with gutters and downpipes, labels. |
+| Column | Round or square columns, for example under a canopy or a carport. A column reaches up to the roof above it, otherwise to the ceiling. |
 | PV | Draw the PV area on the roof. The first edge you draw sets the module rows (usually the eaves). |
 | Line | Supply lines: electricity, PV, battery, gas, water, heating, waste water, data. Negative height means underground; in 3D these show with *Underground lines* switched on. |
 
@@ -94,6 +95,7 @@ All levels share one coordinate system in centimetres. Draw the garage, the roof
 - **Gutters** run along the eaves of every pitched roof; set *Gutters* to *None* to leave them out. Where two roofs meet, the gutter stops at the valley.
 - **Downpipes**: list the corners under *Downpipes at corners*, for example `1, 3`. Corners left out have none. The pipe runs from the gutter back to the wall and down to the ground.
 - The selected roof shows its corners (C1, C2 …) and sides (S1, S2 …) on the plan, so you can find the numbers.
+- **Entrance canopy**: draw the roof on the ground floor, choose *Pyramid* with the side against the house under *Sides against a wall*, and place a *Column* under each free corner.
 
 ### Exact lengths and units
 
