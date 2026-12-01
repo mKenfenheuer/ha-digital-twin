@@ -724,8 +724,15 @@ export class Twin3D {
     });
     // Everything visible receives shadows; otherwise lamps inside would light gutters,
     // railings and pipes outside straight through the walls.
+    // Both sides of every surface cast shadows: with only the far side (the default),
+    // a wall and a spot just behind it are nearly the same distance from a lamp, and the
+    // light slipped through at corners and along the top and foot of walls.
     this.root.traverse((o) => {
-      if (o.isMesh && !o.userData.lampOnly) o.receiveShadow = true;
+      if (!o.isMesh) return;
+      if (!o.userData.lampOnly) o.receiveShadow = true;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m && m.shadowSide !== THREE.DoubleSide) m.shadowSide = THREE.DoubleSide;
+      }
     });
     // Ground below everything at the lowest level.
     const minY = levels.length ? (levels[0].elevation || 0) * S : 0;
