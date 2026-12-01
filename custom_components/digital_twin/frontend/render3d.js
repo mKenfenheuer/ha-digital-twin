@@ -430,7 +430,7 @@ export class Twin3D {
     this.snowCaps = [];
     this.snowFree = [];
     this.crowns = [];
-    this.shadowLights = 0;
+    this.lampLights = [];
     this.wx = null;
 
     this._onDown = (e) => (this._down = { x: e.clientX, y: e.clientY, t: performance.now() });
@@ -468,7 +468,23 @@ export class Twin3D {
     }
     this._updateSky(changed);
     for (const d of this.dynamic) d(hass);
+    this._assignLampShadows();
     this._shadowDirty = true;
+  }
+
+  /**
+   * Only a few shadow maps fit into a shader, so they go to the brightest lamps that
+   * are on. A lamp without a shadow would shine through every wall, so it stays dark
+   * (its glow still shows); with at most MAX_SHADOW_LIGHTS lamps on, all of them light.
+   */
+  _assignLampShadows() {
+    const on = (this.lampLights || []).filter((l) => l.userData.want > 0).sort((a, b) => b.userData.want - a.userData.want);
+    const lit = new Set(on.slice(0, MAX_SHADOW_LIGHTS));
+    for (const l of this.lampLights || []) {
+      const cast = lit.has(l);
+      if (l.castShadow !== cast) l.castShadow = cast;
+      l.intensity = cast ? l.userData.want : 0;
+    }
   }
 
   start() {
@@ -606,7 +622,7 @@ export class Twin3D {
     this.pickables = [];
     this.levelGroups = [];
     this.pointLights = 0;
-    this.shadowLights = 0;
+    this.lampLights = [];
     this.snowMats = [];
     this.snowCaps = [];
     this.snowFree = [];
@@ -705,6 +721,11 @@ export class Twin3D {
       this.root.add(g);
       this.levelGroups.push(g);
       this._buildLevel(level, g);
+    });
+    // Everything visible receives shadows; otherwise lamps inside would light gutters,
+    // railings and pipes outside straight through the walls.
+    this.root.traverse((o) => {
+      if (o.isMesh && !o.userData.lampOnly) o.receiveShadow = true;
     });
     // Ground below everything at the lowest level.
     const minY = levels.length ? (levels[0].elevation || 0) * S : 0;
@@ -1158,9 +1179,8 @@ export class Twin3D {
     const top = joined || roofClip ? wm : this.mats.wallTop;
     const mats = [wm, wm, top, wm, wm, wm];
     for (const [f, to] of pieces) this._box(g, a, ux, uy, f, to, t, 0, H, mats);
-    // Lamp light must not slip through the joints: a post at each end (wall boxes end
-    // at the corner point, which leaves a notch at outer corners) and a skirt along the
-    // foot of the wall, where it meets the ground.
+    // Lamp light must not slip through the joints: a post at each end and a skirt
+    // along the foot of the wall, where it meets the ground.
     const fullH = wall.height || level.height || 260;
     const lampBox = (from, to, y0, y1, th) => {
       const m = this._lampOnly(new THREE.BoxGeometry((to - from) * S, (y1 - y0) * S, th * S));
@@ -2131,17 +2151,15 @@ export class Twin3D {
       this.pointLights += 1;
       light = new THREE.PointLight(0xffd29a, 0, (el.radius || 300) * S * 2.6, 1.5);
       light.position.y = -12 * S;
-      if (this.shadowLights < MAX_SHADOW_LIGHTS) {
-        // Lamps cast shadows, so their light falls through windows and doors.
-        this.shadowLights += 1;
-        light.castShadow = true;
-        light.shadow.mapSize.set(512, 512);
-        light.shadow.radius = 2;
-        light.shadow.bias = -0.0005;
-        light.shadow.normalBias = 0;
-        light.shadow.camera.near = 0.05;
-        light.shadow.camera.far = light.distance;
-      }
+      // Lamps cast shadows, so their light stays in the room and falls through windows
+      // and doors. The shadow slots go to the lamps that are on (see _assignLampShadows).
+      light.shadow.mapSize.set(512, 512);
+      light.shadow.radius = 2;
+      light.shadow.bias = -0.0005;
+      light.shadow.normalBias = 0;
+      light.shadow.camera.near = 0.05;
+      light.shadow.camera.far = light.distance;
+      this.lampLights.push(light);
       group.add(light);
     }
     const sprite = new THREE.Sprite(
@@ -2155,7 +2173,8 @@ export class Twin3D {
       const c = this._color(info.color, "#ffd29a");
       if (light) {
         light.color.copy(c);
-        light.intensity = info.active ? (2.5 + 5 * b) * (this.night ? 2.2 : 1) : 0;
+        // The wanted intensity; _assignLampShadows switches the light on with a shadow.
+        light.userData.want = info.active ? (2.5 + 5 * b) * (this.night ? 2.2 : 1) : 0;
       }
       sprite.material.color.copy(c);
       sprite.material.opacity = info.active ? 0.35 + 0.6 * b : 0;
