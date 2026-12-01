@@ -1635,6 +1635,8 @@ export class Twin3D {
       group.add(m);
     };
     const gh = baseCm - 4;
+    // Absolute height of the gutter, to compare with the other roofs.
+    const ghAbs = (level.elevation || 0) + gh;
     for (const [p, q] of gutters) {
       const L = dist(p, q);
       const steps = Math.max(1, Math.ceil(L / 10));
@@ -1643,7 +1645,7 @@ export class Twin3D {
         const t = k / steps;
         const x = p[0] + (q[0] - p[0]) * t;
         const y = p[1] + (q[1] - p[1]) * t;
-        const off = hidden(x, y, baseAbs + gh);
+        const off = hidden(x, y, ghAbs);
         if (!off && start === null) start = t;
         if ((off || k === steps) && start !== null) {
           const end = off ? (k - 1) / steps : t;
@@ -1657,7 +1659,7 @@ export class Twin3D {
     }
     const ground = Math.min(0, this._groundE ?? 0) - (level.elevation || 0);
     for (const { outlet, wall } of pipes) {
-      if (hidden(outlet[0], outlet[1], baseAbs + gh)) continue;
+      if (hidden(outlet[0], outlet[1], ghAbs)) continue;
       const path = [
         [outlet[0], gh, outlet[1]],
         [outlet[0], gh - 20, outlet[1]],
