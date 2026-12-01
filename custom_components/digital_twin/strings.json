@@ -8,11 +8,16 @@
           "sidebar_title": "Sidebar title",
           "sidebar_icon": "Sidebar icon",
           "require_admin": "Only administrators can open the panel"
+        },
+        "data_description": {
+          "sidebar_title": "Name of the panel in the sidebar.",
+          "sidebar_icon": "Material Design icon of the panel, for example mdi:home-floor-3.",
+          "require_admin": "Hide the panel from users who are not administrators. Editing always requires an administrator."
         }
       }
     },
     "abort": {
-      "single_instance_allowed": "Digital Twin is already set up."
+      "single_instance_allowed": "[%key:common::config_flow::abort::single_instance_allowed%]"
     }
   },
   "options": {
@@ -23,6 +28,11 @@
           "sidebar_title": "Sidebar title",
           "sidebar_icon": "Sidebar icon",
           "require_admin": "Only administrators can open the panel"
+        },
+        "data_description": {
+          "sidebar_title": "Name of the panel in the sidebar.",
+          "sidebar_icon": "Material Design icon of the panel, for example mdi:home-floor-3.",
+          "require_admin": "Hide the panel from users who are not administrators. Editing always requires an administrator."
         }
       }
     }

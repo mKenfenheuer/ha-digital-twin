@@ -8,6 +8,11 @@
           "sidebar_title": "Titel in der Seitenleiste",
           "sidebar_icon": "Symbol in der Seitenleiste",
           "require_admin": "Nur Administratoren können das Panel öffnen"
+        },
+        "data_description": {
+          "sidebar_title": "Name des Panels in der Seitenleiste.",
+          "sidebar_icon": "Material-Design-Symbol des Panels, zum Beispiel mdi:home-floor-3.",
+          "require_admin": "Blendet das Panel für Benutzer ohne Administratorrechte aus. Bearbeiten erfordert immer einen Administrator."
         }
       }
     },
@@ -23,6 +28,11 @@
           "sidebar_title": "Titel in der Seitenleiste",
           "sidebar_icon": "Symbol in der Seitenleiste",
           "require_admin": "Nur Administratoren können das Panel öffnen"
+        },
+        "data_description": {
+          "sidebar_title": "Name des Panels in der Seitenleiste.",
+          "sidebar_icon": "Material-Design-Symbol des Panels, zum Beispiel mdi:home-floor-3.",
+          "require_admin": "Blendet das Panel für Benutzer ohne Administratorrechte aus. Bearbeiten erfordert immer einen Administrator."
         }
       }
     }

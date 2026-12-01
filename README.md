@@ -1,6 +1,16 @@
+<img alt="" src="custom_components/digital_twin/brand/icon@2x.png" height="96">
+
 # Digital Twin for Home Assistant
 
-Digital Twin adds a sidebar panel to Home Assistant. You draw your floors, roof, garage and garden there, place your devices, and then watch the house live in 2D and 3D.
+[![HACS validation](https://github.com/mKenfenheuer/ha-digital-twin/actions/workflows/hacs.yml/badge.svg?branch=main)](https://github.com/mKenfenheuer/ha-digital-twin/actions/workflows/hacs.yml)
+[![hassfest](https://github.com/mKenfenheuer/ha-digital-twin/actions/workflows/hassfest.yml/badge.svg?branch=main)](https://github.com/mKenfenheuer/ha-digital-twin/actions/workflows/hassfest.yml)
+[![Tests](https://github.com/mKenfenheuer/ha-digital-twin/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/mKenfenheuer/ha-digital-twin/actions/workflows/test.yml)
+
+A custom integration that adds a sidebar panel to Home Assistant. You draw your floors, roof, garage and garden there, place your devices, and then watch the house live in 2D and 3D.
+
+![3D view of the demo house with PV, garage and street](screenshots/3d.png)
+
+## Features
 
 - Doors and windows open when their contact sensors open. Roller shutters (Rollläden), external venetian blinds (Raffstore/Jalousien, including slat tilt), awnings (Markisen), curtains and garage doors move with their cover position.
 - Lamps glow in their real colour and brightness. In 3D they light the room.
@@ -14,19 +24,35 @@ Digital Twin adds a sidebar panel to Home Assistant. You draw your floors, roof,
 
 The panel follows the Home Assistant UI. It uses the app toolbar, view tabs, Material Design Icons, `ha-form` with the entity, area and floor selectors, the theme and state colours, the more-info dialog and HA's notifications. Light and dark themes work without extra settings.
 
+## Screenshots
+
+| Live plan | Plan at night, dark theme |
+| --- | --- |
+| ![Live plan](screenshots/plan.png) | ![Plan at night in the dark theme](screenshots/plan-dark-night.png) |
+| **Height cut through the house** | **Editor** |
+| ![Height cut](screenshots/3d-height-cut.png) | ![Editor](screenshots/edit.png) |
+| **Snow** | **Night with moonlight** |
+| ![Snow](screenshots/3d-snow.png) | ![Night](screenshots/3d-night.png) |
+| **Supply lines and overhead power line** | |
+| ![Street with overhead line](screenshots/3d-street.png) | |
+
 ## Installation
 
 ### HACS
 
-1. In HACS, open *Custom repositories* and add this repository as type *Integration*.
-2. Install **Digital Twin** and restart Home Assistant.
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mKenfenheuer&repository=ha-digital-twin&category=integration)
+
+1. Search for **Digital Twin** in HACS. Until the integration is listed in the HACS default repository, add `https://github.com/mKenfenheuer/ha-digital-twin` under *Custom repositories* with the type *Integration*.
+2. Download it and restart Home Assistant.
 3. Go to *Settings → Devices & services → Add integration → Digital Twin*.
+
+[![Open your Home Assistant instance and start setting up Digital Twin.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=digital_twin)
 
 ### Manual
 
 Copy `custom_components/digital_twin` into your `config/custom_components/` folder, restart Home Assistant and add the integration as above.
 
-The integration needs Home Assistant 2024.8 or newer. The sidebar title, icon and whether only administrators may open the panel can be changed in the integration options.
+The integration needs Home Assistant 2024.12 or newer. The sidebar title, icon and whether only administrators may open the panel can be changed in the integration options.
 
 ## Getting started
 
@@ -106,6 +132,10 @@ pytest
 scripts/build-vendor.sh
 ```
 
+Releases: set the same version in `manifest.json` and `const.py`, then publish a GitHub release with the tag `v<version>`. The release workflow attaches `digital_twin.zip`, which HACS installs.
+
+The icon and logo in `custom_components/digital_twin/brand/` are rendered from `scripts/brand/icon.svg` with `scripts/brand/render.mjs` (puppeteer-core and a local Chrome).
+
 The frontend is plain JavaScript modules without a build step:
 
 | File | Content |
@@ -117,7 +147,11 @@ The frontend is plain JavaScript modules without a build step:
 | `inspector.js` | `ha-form` schemas for the property panel |
 | `model.js` | Data model, geometry, entity helpers |
 
-## Licences
+## Licence
+
+Digital Twin is licensed under the [GNU General Public License v3.0](LICENSE).
+
+Bundled third-party code:
 
 - [three.js](https://threejs.org) (MIT), bundled in `frontend/vendor/three.js`.
 - [Material Design Icons](https://pictogrammers.com/library/mdi/) (Pictogrammers Free License), in `frontend/icons.js`.

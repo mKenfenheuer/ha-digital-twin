@@ -1,0 +1,49 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-test.txt
+      - name: Run tests
+        run: pytest
+
+  frontend:
+    name: Panel (JavaScript modules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax check of every ES module
+        run: |
+          mkdir -p /tmp/check
+          for f in custom_components/digital_twin/frontend/*.js; do
+            cp "$f" "/tmp/check/$(basename "${f%.js}").mjs"
+            node --check "/tmp/check/$(basename "${f%.js}").mjs"
+          done
+      - name: Bundled three.js exports everything render3d.js uses
+        run: |
+          cd custom_components/digital_twin/frontend
+          missing=0
+          for n in $(grep -o 'THREE\.[A-Za-z0-9_]*' render3d.js | sed 's/THREE\.//' | sort -u); do
+            grep -qE "as ${n}[,}]" vendor/three.js || { echo "::error::vendor/three.js does not export ${n} (run scripts/build-vendor.sh)"; missing=1; }
+          done
+          exit $missing

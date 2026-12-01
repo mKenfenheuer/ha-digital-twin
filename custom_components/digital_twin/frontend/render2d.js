@@ -218,7 +218,8 @@ function roomLabel(ctx, room) {
   const ys = room.points.map((p) => p[1]);
   let [x, y] = room.label_pos || [Math.min(...xs) + 10 * ctx.px + 12, Math.min(...ys) + 12 + fs * 1.4];
   if (!room.label_pos && !pointInPolygon([x, y], room.points)) [x, y] = polygonCentroid(room.points);
-  const lines = [`<tspan class="dt-room-name" x="${r1(x)}" dy="0">${esc(room.name || "")}</tspan>`];
+  const name = room.name || "";
+  let sub = "";
   const info = ctx.mode === "live" ? liveInfo.get(room) : null;
   if (ctx.mode === "live" && info) {
     const bits = [];
@@ -226,14 +227,20 @@ function roomLabel(ctx, room) {
     if (info.hum != null) bits.push(`${Math.round(info.hum)} %`);
     if (info.heating) bits.push("Heating");
     if (info.cooling) bits.push("Cooling");
-    if (bits.length) {
-      lines.push(`<tspan class="dt-room-val" x="${r1(x)}" dy="${r1(fs * 1.3)}">${esc(bits.join(" · "))}</tspan>`);
-    }
+    sub = bits.join(" · ");
   } else if (ctx.mode === "edit" && room.area_id) {
-    const area = ctx.areas?.[room.area_id];
-    lines.push(`<tspan class="dt-room-val" x="${r1(x)}" dy="${r1(fs * 1.3)}">${esc(area?.name || room.area_id)}</tspan>`);
+    sub = ctx.areas?.[room.area_id]?.name || room.area_id;
   }
-  return `<text class="dt-label room" data-lbl="3" x="${r1(x)}" y="${r1(y)}" style="font-size:${r1(fs)}px">${lines.join("")}</text>`;
+  // Text on a card-coloured chip, so it stays readable on any floor, colour and theme.
+  const padX = 7 * ctx.px;
+  const padY = 4 * ctx.px;
+  const w = Math.max(name.length * fs * 0.56, sub.length * fs * 0.47) + padX * 2;
+  const h = fs * (sub ? 2.45 : 1.3) + padY * 2;
+  const bx = x - padX;
+  const by = y - fs - padY + fs * 0.15;
+  const lines = [`<tspan class="dt-room-name" x="${r1(x)}" dy="0">${esc(name)}</tspan>`];
+  if (sub) lines.push(`<tspan class="dt-room-val" x="${r1(x)}" dy="${r1(fs * 1.25)}">${esc(sub)}</tspan>`);
+  return `<g class="dt-roomlabel" data-lbl="3"><rect x="${r1(bx)}" y="${r1(by)}" width="${r1(w)}" height="${r1(h)}" rx="${r1(6 * ctx.px)}"/><text class="dt-label room" x="${r1(x)}" y="${r1(y)}" style="font-size:${r1(fs)}px">${lines.join("")}</text></g>`;
 }
 
 // ------------------------------------------------------------------ shapes, trees, roofs

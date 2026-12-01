@@ -1,0 +1,47 @@
+name: Release asset
+
+# HACS installs the integration from digital_twin.zip of a release (zip_release in
+# hacs.json) and counts its downloads. Every published release needs it, otherwise HACS
+# cannot install that version.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to add the ZIP to (e.g. v0.1.0)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    name: Build and upload digital_twin.zip
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check that the version numbers match the tag
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('custom_components/digital_twin/manifest.json'))['version'])")
+          const=$(python3 -c "import re; print(re.search(r'VERSION = \"([^\"]+)\"', open('custom_components/digital_twin/const.py').read()).group(1))")
+          if [ "v${version}" != "${TAG}" ] || [ "${const}" != "${version}" ]; then
+            echo "::error::manifest.json has ${version}, const.py has ${const}, the release tag is ${TAG}"
+            exit 1
+          fi
+
+      - name: Build the ZIP (integration files at the top level)
+        run: |
+          cd custom_components/digital_twin
+          find . -name "__pycache__" -prune -o -type f -print | sort | zip -X -q "${GITHUB_WORKSPACE}/digital_twin.zip" -@
+          unzip -l "${GITHUB_WORKSPACE}/digital_twin.zip" | tail -n 3
+
+      - name: Upload the ZIP to the release
+        run: gh release upload "${TAG}" digital_twin.zip --clobber --repo "${GITHUB_REPOSITORY}"

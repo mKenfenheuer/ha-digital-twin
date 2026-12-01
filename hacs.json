@@ -1,5 +1,7 @@
 {
   "name": "Digital Twin",
-  "homeassistant": "2024.8.0",
-  "render_readme": true
+  "homeassistant": "2024.12.0",
+  "render_readme": true,
+  "zip_release": true,
+  "filename": "digital_twin.zip"
 }

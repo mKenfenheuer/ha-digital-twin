@@ -102,7 +102,7 @@ header { flex: none; }
 .dt3-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .dt3-label {
   position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 12px;
-  background: var(--dt-card); color: var(--dt-text); box-shadow: 0 1px 3px rgba(0,0,0,.25); text-align: center; line-height: 1.35;
+  background: var(--dt-card); color: var(--dt-text); border: 1px solid var(--dt-divider); box-shadow: 0 1px 3px rgba(0,0,0,.25); text-align: center; line-height: 1.35;
 }
 .dt3-label.room span { display: block; font-size: 11px; font-weight: 400; color: var(--dt-text2); }
 .dt3-label.free { background: transparent; box-shadow: none; }
@@ -320,14 +320,17 @@ input.switch, .switchrow input[type=checkbox] { width: 36px; height: 20px; accen
 .dt-lockbadge path, .dt-lockbadge rect { fill: none; stroke-width: 2; }
 .dt-lockbadge.locked circle, .dt-lockbadge.locked path, .dt-lockbadge.locked rect { stroke: #16a34a; }
 .dt-lockbadge.unlocked circle, .dt-lockbadge.unlocked path, .dt-lockbadge.unlocked rect { stroke: #dc2626; }
-.dt-label { text-anchor: middle; fill: var(--dt-text); paint-order: stroke; stroke: var(--dt-plan-bg); stroke-width: .25em; stroke-linejoin: round; pointer-events: none; }
+.dt-label { text-anchor: middle; fill: var(--dt-text); paint-order: stroke; stroke: var(--dt-card); stroke-width: .32em; stroke-linejoin: round; pointer-events: none; font-weight: 500; }
+.dt-roomlabel { pointer-events: none; }
+.dt-roomlabel rect { fill: var(--dt-card); fill-opacity: .9; stroke: var(--dt-divider); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.dt-roomlabel .dt-label { stroke: none; }
 .dt-label.free { pointer-events: auto; font-weight: 600; }
 .dt-label.free.sel { fill: var(--dt-accent); }
-.dt-label.small { fill: var(--dt-text2); }
+.dt-label.small { fill: var(--dt-text); }
 .dt-label.room { text-anchor: start; }
 .dt-room-name { font-weight: 500; }
-.dt-room-val { font-size: .9em; fill: var(--dt-text2); }
-.dt-measure { text-anchor: middle; fill: var(--dt-accent); font-weight: 600; paint-order: stroke; stroke: var(--dt-plan-bg); stroke-width: .3em; pointer-events: none; }
+.dt-room-val { font-size: .88em; font-weight: 400; fill: var(--dt-text2); }
+.dt-measure { text-anchor: middle; fill: var(--dt-accent); font-weight: 600; paint-order: stroke; stroke: var(--dt-card); stroke-width: .35em; stroke-linejoin: round; pointer-events: none; }
 
 .dt-dev { cursor: pointer; }
 /* Markers look like HA tile icons: tinted circle + coloured icon. */
@@ -339,7 +342,7 @@ input.switch, .switchrow input[type=checkbox] { width: 36px; height: 20px; accen
 .dt-dev.unbound .dt-dev-bg { stroke-dasharray: 3 3; }
 .dt-dev.unavail { opacity: .45; }
 .dt-dev.v-light.on .dt-dev-bg { filter: drop-shadow(0 0 5px var(--c)); }
-.dt-pill rect { fill: var(--dt-card); stroke: var(--dt-divider); stroke-width: 1; }
+.dt-pill rect { fill: var(--dt-card); fill-opacity: .94; stroke: var(--dt-divider); stroke-width: 1; }
 .dt-pill text { fill: var(--dt-text); font-size: 10.5px; text-anchor: middle; font-weight: 500; }
 .dt-spin { animation: dt-spin 1s linear infinite; transform-origin: 0 0; }
 .dt-spin-slow { animation: dt-spin 4s linear infinite; transform-origin: 0 0; }

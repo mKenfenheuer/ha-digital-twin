@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<g transform="translate(15.4 19.8) scale(.88)">
+  <!-- Digital twin: dashed plan outline on the ground -->
+  <path d="M128 246 L18 190 L128 134 L238 190 Z" fill="none" stroke="#03a9f4" stroke-width="5" stroke-dasharray="10 8" stroke-linejoin="round" opacity=".55"/>
+  <!-- left wall -->
+  <path d="M36 168 L128 214 L128 138 L36 92 Z" fill="#0288d1"/>
+  <!-- right (gable) wall -->
+  <path d="M128 214 L220 168 L220 92 L128 138 Z" fill="#4fc3f7"/>
+  <path d="M128 138 L220 92 L174 46 Z" fill="#4fc3f7"/>
+  <!-- roof (front slope) -->
+  <path d="M28 96 L128 146 L176 40 L84 -6 Z" transform="translate(0 6)" fill="#01579b"/>
+  <!-- PV modules on the roof -->
+  <g transform="translate(0 6)" fill="#9bdcfb" opacity=".95">
+    <path d="M62 80 L84 91 L101 54 L79 43 Z"/>
+    <path d="M88 93 L110 104 L127 67 L105 56 Z"/>
+    <path d="M114 106 L136 117 L153 80 L131 69 Z"/>
+  </g>
+  <!-- windows on the left wall: one lit -->
+  <path d="M54 122 L78 134 L78 158 L54 146 Z" fill="#ffc107"/>
+  <path d="M90 140 L114 152 L114 176 L90 164 Z" fill="#e1f5fe"/>
+  <!-- door on the gable wall -->
+  <path d="M160 194 L184 182 L184 144 L160 156 Z" fill="#01579b"/>
+  <!-- live status dot -->
+  <circle cx="214" cy="54" r="22" fill="#ffffff"/>
+  <circle cx="214" cy="54" r="15" fill="#4caf50"/>
+</g>
+</svg>
