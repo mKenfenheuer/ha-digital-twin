@@ -20,6 +20,13 @@ import {
 import { deviceInfo } from "./glyphs.js";
 import { roofUnder } from "./render2d.js";
 import { FLOOR_MATERIALS } from "./materials.js";
+import { UNIT_SYSTEMS, formatLength, isImperial, parseLength } from "./units.js";
+
+// Length fields follow the unit system of the panel (set when sections are built).
+let IMP = false;
+function useUnits(p) {
+  IMP = isImperial(p?.hass, p?._config?.settings);
+}
 import * as I from "./icons.js";
 
 const COVER_TYPES = {
@@ -33,12 +40,18 @@ const opts = (obj) => Object.entries(obj).map(([value, label]) => ({ value: Stri
 
 const S = {
   text: (name, label, extra = {}) => ({ name, label, selector: { text: {} }, ...extra }),
-  num: (name, label, { min, max, step = 1, unit = "", ...extra } = {}) => ({
+  num: (name, label, { min, max, step = 1, unit = "", ...extra } = {}) =>
+    unit === "cm" ? S.len(name, label, { min, step, ...extra }) : {
     name,
     label,
     selector: { number: { mode: "box", step, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(unit ? { unit_of_measurement: unit } : {}) } },
     ...extra,
-  }),
+  },
+  // A length stored in cm: a number field in cm (metric) or a text field in feet and inches (imperial).
+  len: (name, label, { min, step = 1, ...extra } = {}) =>
+    IMP
+      ? { name, label, len: true, selector: { text: {} }, ...extra, helper: [extra.helper, `For example 11' 4"`].filter(Boolean).join(" · ") }
+      : { name, label, len: true, selector: { number: { mode: "box", step, ...(min !== undefined ? { min } : {}), unit_of_measurement: "cm" } }, ...extra },
   bool: (name, label, extra = {}) => ({ name, label, selector: { boolean: {} }, ...extra }),
   select: (name, label, options, extra = {}) => ({ name, label, selector: { select: { mode: "dropdown", options: opts(options) } }, ...extra }),
   entity: (name, label, filter, dl, extra = {}) => ({
@@ -70,6 +83,7 @@ export function sectionData(section, target) {
   for (const item of section.schema) {
     let v = item.value !== undefined ? item.value : getPath(target, item.name);
     if (item.color) v = hexToRgb(v);
+    if (item.len && IMP && typeof v === "number") v = formatLength(v, true);
     if (item.selector.select && v !== undefined && v !== null) v = String(v);
     if (v !== undefined && v !== null) data[item.name] = v;
   }
@@ -79,6 +93,11 @@ export function sectionData(section, target) {
 /** Convert a value coming from the form back to what is stored. */
 export function fromForm(item, v) {
   if (v === undefined || v === "" || (Array.isArray(v) && !v.length && !item.color)) return null;
+  if (item.len && typeof v === "string") {
+    // Imperial text input; undefined = not (yet) a valid length, keep the old value.
+    const cm = parseLength(v, "in");
+    return cm == null ? undefined : Math.round(cm * 10) / 10;
+  }
   if (item.color) return rgbToHex(v);
   if (item.asNumber) return v === null ? null : Number(v);
   return v;
@@ -87,6 +106,7 @@ export function fromForm(item, v) {
 // ------------------------------------------------------------------ sections
 
 export function levelSections(p, level) {
+  useUnits(p);
   const others = { "": "None" };
   for (const l of p._config.levels) if (l.id !== level.id) others[l.id] = l.name;
   return [
@@ -126,6 +146,7 @@ export function levelSections(p, level) {
 const POWER = [{ domain: "sensor", device_class: "power" }];
 
 export function settingsSections(p) {
+  useUnits(p);
   return [
     {
       title: "Energy summary",
@@ -147,6 +168,7 @@ export function settingsSections(p) {
       title: "Site",
       scope: "settings",
       schema: [
+        S.select("units", "Units", UNIT_SYSTEMS),
         S.num("grid", "Snap grid", { step: 1, min: 0, unit: "cm" }),
         S.entity("weather_entity", "Weather", [{ domain: "weather" }], "dl-weather", { helper: "Empty: first weather entity" }),
         S.bool("weather_fx", "Show weather effects", { value: p?._config?.settings?.weather_fx !== false }),
@@ -168,6 +190,7 @@ const DOOR_FILTER = [
 ];
 
 export function elementSections(p, level, el) {
+  useUnits(p);
   const h = p.hass;
   const common = [
     { id: "dup", label: "Duplicate", icon: I.mdiContentCopy },

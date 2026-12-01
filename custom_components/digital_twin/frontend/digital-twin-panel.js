@@ -42,6 +42,7 @@ import {
 import * as I from "./icons.js";
 import { moonPhasePath, skyState } from "./astro.js";
 import { weatherState } from "./weather.js";
+import { formatLength, isImperial, parseLength } from "./units.js";
 
 const tile = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 const RAIN_TILE = tile(
@@ -95,7 +96,7 @@ const LEVEL_ICONS = {
   other: I.mdiLayersOutline,
 };
 
-const STRUCTURAL = new Set(["kind", "visual", "style", "entity", "area_id", "_length", "floor_id", "name", "cover_type", "overhead", "floor_heating", "floor"]);
+const STRUCTURAL = new Set(["units", "kind", "visual", "style", "entity", "area_id", "_length", "floor_id", "name", "cover_type", "overhead", "floor_heating", "floor"]);
 
 const svgIcon = (path, cls = "") => `<svg class="mdi ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 
@@ -103,8 +104,8 @@ const iconButton = (attrs, path, label, extra = "") =>
   `<button class="icon-btn" ${attrs} title="${esc(label)}" aria-label="${esc(label)}" ${extra}>${svgIcon(path)}</button>`;
 
 const HINTS = {
-  select: "Click to select · drag to move · Del removes · arrows nudge · Shift turns snapping off",
-  wall: "Click to start, click for each corner · double-click, Enter or Esc to stop · Shift: no snapping",
+  select: "Click to select · drag to move · click a length to type it · Del removes · Shift: no snapping",
+  wall: "Click to start, click for each corner · type a number for an exact length · double-click, Enter or Esc to stop",
   rect: "Drag to draw a rectangular room (walls are added automatically)",
   room: "Click the corners · click the first point or double-click to close",
   door: "Click on a wall to place a door",
@@ -636,6 +637,7 @@ class DigitalTwinPanel extends HTMLElement {
     const target = this._sectionTarget(scope);
     if (!target) return;
     const value = fromForm(item, raw);
+    if (value === undefined) return; // e.g. "11'" while still typing an imperial length
     const key = `${scope}:${target.id || "settings"}:${item.name}`;
     // Typing produces many changes: keep one undo step per field and burst.
     const now = Date.now();
@@ -819,7 +821,7 @@ class DigitalTwinPanel extends HTMLElement {
     if (sky.moon) bits.push(`☾ ${Math.round(sky.moon.fraction * 100)} %`);
     const unit = wx?.unit || "";
     const wxHtml = wx
-      ? `<div class="wx"><div class="wx-main">${svgIcon(wx.icon)}${wx.temperature != null ? `${Math.round(wx.temperature)} ${esc(unit)}` : ""}</div><div class="wx-sub">${esc(wx.label)}${wx.wind >= 1 ? ` · ${Math.round(wx.wind * 3.6)} km/h` : ""}</div><div class="wx-sub">${bits.join(" · ")}</div></div>`
+      ? `<div class="wx"><div class="wx-main">${svgIcon(wx.icon)}${wx.temperature != null ? `${Math.round(wx.temperature)} ${esc(unit)}` : ""}</div><div class="wx-sub">${esc(wx.label)}${wx.wind >= 1 ? ` · ${isImperial(this._hass, this._config.settings) ? `${Math.round(wx.wind * 2.237)} mph` : `${Math.round(wx.wind * 3.6)} km/h`}` : ""}</div><div class="wx-sub">${bits.join(" · ")}</div></div>`
       : `<div class="wx"><div class="wx-sub">${bits.join("<br>")}</div></div>`;
     const compass =
       sky.sun || sky.moon
@@ -970,6 +972,7 @@ class DigitalTwinPanel extends HTMLElement {
       prev: this._prevAnim,
       next,
       areas: this._areas,
+      imperial: isImperial(this._hass, this._config.settings),
       sun: live ? this._skyNow().sun : null,
       weather: live ? this._weather : null,
     });
@@ -1825,6 +1828,13 @@ class DigitalTwinPanel extends HTMLElement {
     const tool = this._tool;
 
     if (tool === "select") {
+      const edge = target.closest?.("[data-edge]");
+      if (edge) {
+        // Opened on pointer up, otherwise the release would take the focus away again.
+        e.preventDefault();
+        this._drag = { kind: "edge", label: edge };
+        return;
+      }
       const handle = target.closest?.("[data-handle],[data-mid]");
       if (handle) {
         const el = level.elements.find((x) => x.id === handle.dataset.id);
@@ -1881,6 +1891,8 @@ class DigitalTwinPanel extends HTMLElement {
     const drag = this._drag;
     const world = this._world(e);
     const local = this._local(e);
+    this._lastLocal = local;
+    this._lastWorld = world;
     if (drag && drag.kind === "pan") {
       const dx = local[0] - drag.start[0];
       const dy = local[1] - drag.start[1];
@@ -2024,6 +2036,10 @@ class DigitalTwinPanel extends HTMLElement {
       this._finishRect();
       return;
     }
+    if (drag.kind === "edge") {
+      this._editEdge(drag.label);
+      return;
+    }
     if (drag.kind === "move" || drag.kind === "handle") {
       if (drag.moved || drag.checkpointed) {
         this._afterChange();
@@ -2087,6 +2103,131 @@ class DigitalTwinPanel extends HTMLElement {
         });
       }
     }
+  }
+
+  /** Small text field over the plan to type a length (in the panel's units). */
+  _lengthInput(x, y, value, onCommit, selectAll = false) {
+    this._closeLengthInput();
+    const imperial = isImperial(this._hass, this._config.settings);
+    const box = document.createElement("div");
+    box.className = "lenedit";
+    box.style.left = `${x}px`;
+    box.style.top = `${y}px`;
+    box.innerHTML = `<input type="text" spellcheck="false" aria-label="Length"><span>${imperial ? `For example 11' 4" · Enter` : "For example 3.45 m or 345 cm · Enter"}</span>`;
+    const input = box.querySelector("input");
+    input.value = value;
+    this.$stage.appendChild(box);
+    this._lenBox = box;
+    const done = (ok) => {
+      if (this._lenBox !== box) return;
+      this._closeLengthInput();
+      if (!ok) return;
+      const cm = parseLength(input.value, imperial ? "ft" : "m");
+      if (cm && cm > 0) onCommit(cm);
+      else if (input.value.trim()) this._toast(`“${input.value}” is not a length`);
+    };
+    input.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Enter") done(true);
+      if (ev.key === "Escape") done(false);
+    });
+    input.addEventListener("blur", () => done(true));
+    // Focus right away, so the next keystrokes already land in the field.
+    input.focus();
+    // Editing an existing length: select it, so typing replaces it.
+    if (selectAll) input.select();
+    else input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  _closeLengthInput() {
+    // Clear first: removing the field fires its blur handler, which must see it closed.
+    const box = this._lenBox;
+    this._lenBox = null;
+    if (box) box.remove();
+  }
+
+  /** Click on a length label: type the new length of that wall or edge. */
+  _editEdge(label) {
+    const [id, idx] = label.dataset.edge.split(":");
+    const level = this._level();
+    const el = level.elements.find((x) => x.id === id);
+    if (!el) return;
+    const imperial = isImperial(this._hass, this._config.settings);
+    const sr = this.$stage.getBoundingClientRect();
+    const r = label.getBoundingClientRect();
+    const x = r.left + r.width / 2 - sr.left;
+    const y = r.top + r.height / 2 - sr.top;
+    let a;
+    let b;
+    if (idx === "w") {
+      a = [el.x1, el.y1];
+      b = [el.x2, el.y2];
+    } else {
+      const i = parseInt(idx, 10);
+      a = el.points[i];
+      b = el.points[(i + 1) % el.points.length];
+    }
+    this._lengthInput(x, y, formatLength(dist(a, b), imperial), (cm) => this._setEdgeLength(el, idx, cm), true);
+  }
+
+  /** Keep the start point, move the end point along the edge; connected walls follow. */
+  _setEdgeLength(el, idx, cm) {
+    const level = this._level();
+    this._mutate(() => {
+      if (idx === "w") {
+        const len = dist([el.x1, el.y1], [el.x2, el.y2]) || 1;
+        const old = [el.x2, el.y2];
+        el.x2 = el.x1 + ((el.x2 - el.x1) / len) * cm;
+        el.y2 = el.y1 + ((el.y2 - el.y1) / len) * cm;
+        this._moveConnected(level, el.id, old, [el.x2, el.y2]);
+        return;
+      }
+      const pts = el.points;
+      const n = pts.length;
+      const i = parseInt(idx, 10);
+      const a = pts[i];
+      const bi = (i + 1) % n;
+      const b = pts[bi];
+      const len = dist(a, b) || 1;
+      const dx = ((b[0] - a[0]) / len) * cm - (b[0] - a[0]);
+      const dy = ((b[1] - a[1]) / len) * cm - (b[1] - a[1]);
+      // Rectangles stay rectangular: the next corner moves along.
+      const moved = [bi];
+      const isRect =
+        n === 4 &&
+        pts.every((p, k) => {
+          const q = pts[(k + 1) % 4];
+          const o = pts[(k + 3) % 4];
+          return Math.abs((q[0] - p[0]) * (o[0] - p[0]) + (q[1] - p[1]) * (o[1] - p[1])) < 1;
+        });
+      if (isRect && el.type !== "line") moved.push((i + 2) % n);
+      for (const k of moved) {
+        const old = [...pts[k]];
+        pts[k] = [pts[k][0] + dx, pts[k][1] + dy];
+        // Walls that ended at this corner follow (rooms drawn with walls).
+        this._moveConnected(level, null, old, pts[k]);
+      }
+    });
+    this._renderSide();
+  }
+
+  /** While drawing: type the length of the next segment in the cursor direction. */
+  _typeSegment(firstKey) {
+    const d = this._draft;
+    const last = d.points[d.points.length - 1];
+    const toward = d.cursor || this._lastWorld || [last[0] + 100, last[1]];
+    const local = this._lastLocal || [this.$stage.clientWidth / 2, this.$stage.clientHeight / 2];
+    this._lengthInput(local[0] + 70, local[1] - 30, firstKey === "," ? "." : firstKey, (cm) => {
+      const len = dist(last, toward) || 1;
+      const ux = dist(last, toward) < 1 ? 1 : (toward[0] - last[0]) / len;
+      const uy = dist(last, toward) < 1 ? 0 : (toward[1] - last[1]) / len;
+      const p = [Math.round((last[0] + ux * cm) * 10) / 10, Math.round((last[1] + uy * cm) * 10) / 10];
+      const level = this._level();
+      if (d.tool === "wall") this._mutate(() => this._addWall(level, last, p, d.thickness));
+      d.points.push(p);
+      d.cursor = p;
+      this._scheduleDraw();
+    });
   }
 
   _onDblClick(e) {
@@ -2190,6 +2331,11 @@ class DigitalTwinPanel extends HTMLElement {
       return undefined;
     }
     if (e.key === "Enter" && this._draft) return this._finishDraft();
+    // Typing a number while drawing sets the exact length of the next segment.
+    if (!mod && /^[0-9.,]$/.test(e.key) && this._draft?.points?.length) {
+      e.preventDefault();
+      return this._typeSegment(e.key);
+    }
     if ((e.key === "Delete" || e.key === "Backspace") && this._selectedId) {
       e.preventDefault();
       return this._deleteSelected();

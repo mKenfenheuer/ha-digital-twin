@@ -79,6 +79,12 @@ All levels share one coordinate system in centimetres. Draw the garage, the roof
 | PV | Draw the PV area on the roof. The first edge you draw sets the module rows (usually the eaves). |
 | Line | Supply lines: electricity, PV, battery, gas, water, heating, waste water, data. Negative height means underground. |
 
+### Exact lengths and units
+
+- Click a length label of the selected wall, room, garden area, roof or line and type the new length. The start point stays, the end moves; connected walls follow, and rectangles stay rectangular.
+- While drawing walls, rooms or lines, just type a number: the next segment gets exactly that length in the direction of the mouse.
+- Lengths are shown and entered in metric (`3.45 m`, `345 cm`) or imperial units (`11' 4"`, `11 ft 4 in`). The panel follows Home Assistant's unit system; *Edit → Site settings → Units* overrides it. Any notation is accepted in both modes, for example `12 ft` in a metric setup.
+
 Keyboard: `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Y` redo, `Ctrl/Cmd+S` save, `Ctrl/Cmd+D` duplicate, `Del` delete, arrow keys nudge (Shift: 10×). Tool keys: `V` select, `W` wall, `R` room, `P` polygon, `D` door, `N` window, `E` device, `G` garden, `T` tree, `O` roof, `S` PV, `L` line.
 
 ### Rooms and areas

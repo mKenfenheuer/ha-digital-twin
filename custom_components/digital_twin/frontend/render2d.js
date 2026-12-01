@@ -39,6 +39,7 @@ import {
 export { gableRidge };
 import { deviceInfo, effectsSvg, glowSvg, markerSvg } from "./glyphs.js";
 import { floorPatternDefs } from "./materials.js";
+import { formatLength } from "./units.js";
 
 // JPEG data URLs are expensive to build, so pattern defs are cached by material set.
 let floorDefsCache = { key: "", defs: "" };
@@ -724,14 +725,16 @@ export function renderPlan(ctx) {
 
 // ------------------------------------------------------------------ edit overlay
 
-function lengthLabel(ctx, a, b) {
+function lengthLabel(ctx, a, b, edge = null) {
   const len = dist(a, b);
   if (len < 1) return "";
   const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const ang = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
   const rot = ang > 90 || ang < -90 ? ang + 180 : ang;
   const off = 12 * ctx.px;
-  return `<text class="dt-measure" transform="translate(${r1(m[0])},${r1(m[1])}) rotate(${r1(rot)}) translate(0,${r1(-off)})" style="font-size:${r1(11 * ctx.px)}px">${(len / 100).toFixed(2)} m</text>`;
+  // Labels of the selected element are clickable to type an exact length.
+  const attr = edge ? ` data-edge="${edge}"` : "";
+  return `<text class="dt-measure${edge ? " edit" : ""}"${attr} transform="translate(${r1(m[0])},${r1(m[1])}) rotate(${r1(rot)}) translate(0,${r1(-off)})" style="font-size:${r1(11 * ctx.px)}px">${esc(formatLength(len, ctx.imperial))}</text>`;
 }
 
 function editOverlay(ctx) {
@@ -746,13 +749,13 @@ function editOverlay(ctx) {
         [el.x1, el.y1],
         [el.x2, el.y2],
       ];
-      out.push(lengthLabel(ctx, pts[0], pts[1]));
+      out.push(lengthLabel(ctx, pts[0], pts[1], `${el.id}:w`));
     } else if (["room", "shape", "roof", "pv", "line"].includes(el.type)) {
       pts = el.points || [];
       closed = el.type !== "line" && (el.type !== "shape" || el.kind !== "path");
       for (let i = 0; i < pts.length; i++) {
         if (!closed && i === pts.length - 1) break;
-        out.push(lengthLabel(ctx, pts[i], pts[(i + 1) % pts.length]));
+        out.push(lengthLabel(ctx, pts[i], pts[(i + 1) % pts.length], `${el.id}:${i}`));
       }
     }
     if (el.type === "tree") {
