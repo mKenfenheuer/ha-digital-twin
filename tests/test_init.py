@@ -160,7 +160,7 @@ async def test_card_module_loaded_on_dashboards(hass: HomeAssistant, hass_client
 
     entry = await _setup(hass)
     urls = hass.data[DATA_EXTRA_MODULE_URL].urls
-    assert any("/digital_twin_static/digital-twin-card.js" in u for u in urls)
+    assert any(u.startswith("/digital_twin_static/") and u.endswith("/digital-twin-card.js") for u in urls)
     client = await hass_client()
     resp = await client.get("/digital_twin_static/digital-twin-card.js")
     assert resp.status == 200
@@ -186,3 +186,18 @@ def test_backend_accepts_every_frontend_element_type() -> None:
     assert "column" in types and "wall" in types
     for t in types:
         ELEMENT_SCHEMA({"id": f"{t}_1", "type": t})
+
+
+async def test_frontend_served_under_versioned_path(hass: HomeAssistant, hass_client) -> None:
+    """Panel and modules it imports share a path that changes with every version."""
+    from custom_components.digital_twin.const import VERSION
+
+    entry = await _setup(hass)
+    panel = hass.data["frontend_panels"][PANEL_URL_PATH]
+    url = panel.config["_panel_custom"]["module_url"]
+    assert url == f"/digital_twin_static/{VERSION}/digital-twin-panel.js"
+    client = await hass_client()
+    for name in ("digital-twin-panel.js", "render3d.js", "vendor/three.js"):
+        resp = await client.get(f"/digital_twin_static/{VERSION}/{name}")
+        assert resp.status == 200, name
+    assert entry

@@ -216,11 +216,9 @@ input.switch, .switchrow input[type=checkbox] { width: 36px; height: 20px; accen
 .wx-snow.slow { animation-duration: 11s; opacity: .7; background-size: 110px 110px; }
 .wx-hail { background-image: var(--hail-tile); animation: wx-fall .6s linear infinite; }
 .wx-fog { inset: 0 !important; background: linear-gradient(180deg, rgba(225,230,235,.55), rgba(225,230,235,.85)); }
-.wx-clouds { background-image: radial-gradient(ellipse 30% 20% at 30% 40%, rgba(60,70,85,.18), transparent 70%), radial-gradient(ellipse 25% 18% at 75% 65%, rgba(60,70,85,.16), transparent 70%); background-size: 900px 700px; animation: wx-drift 90s linear infinite; }
 .wx-flash { inset: 0 !important; background: rgba(255,255,255,.9); opacity: 0; animation: wx-flash 7.3s infinite; }
 @keyframes wx-fall { to { background-position: 0 120px; } }
 @keyframes wx-fall-slow { to { background-position: 40px 240px; } }
-@keyframes wx-drift { to { background-position: 900px 0; } }
 @keyframes wx-flash { 0%, 90%, 93%, 96%, 100% { opacity: 0; } 91%, 94.5% { opacity: .75; } }
 
 .banner { background: color-mix(in srgb, var(--warning-color, #ffa600) 20%, var(--dt-card)); color: var(--dt-text); padding: 8px 16px; font-size: 14px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid var(--dt-divider); }

@@ -30,7 +30,11 @@ from .store import TwinStore
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
-CARD_URL = f"{STATIC_URL}/digital-twin-card.js?v={VERSION}"
+# The version is part of the path, not only a query: the modules import each other
+# by relative paths (./render3d.js), so after an update every file has a new URL
+# and browsers cannot keep using old copies from their cache.
+VERSIONED_URL = f"{STATIC_URL}/{VERSION}"
+CARD_URL = f"{VERSIONED_URL}/digital-twin-card.js"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -44,7 +48,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # Caching is off so that edits to the module files are picked up after an
     # update without users having to clear their browser cache.
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), False)]
+        [
+            StaticPathConfig(VERSIONED_URL, str(FRONTEND_DIR), True),
+            StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), False),
+        ]
     )
     return True
 
@@ -58,7 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         webcomponent_name=PANEL_COMPONENT,
         sidebar_title=options.get(CONF_SIDEBAR_TITLE, DEFAULT_SIDEBAR_TITLE),
         sidebar_icon=options.get(CONF_SIDEBAR_ICON, DEFAULT_SIDEBAR_ICON),
-        module_url=f"{STATIC_URL}/digital-twin-panel.js?v={VERSION}",
+        module_url=f"{VERSIONED_URL}/digital-twin-panel.js",
         require_admin=options.get(CONF_REQUIRE_ADMIN, DEFAULT_REQUIRE_ADMIN),
         config={"version": VERSION},
     )

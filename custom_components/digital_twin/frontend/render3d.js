@@ -620,6 +620,7 @@ export class Twin3D {
   _build() {
     this._clear();
     this.mats = {
+      lampOnly: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
       wall: new THREE.MeshStandardMaterial({ color: 0xf4f1ec, roughness: 0.9 }),
       wallTop: new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.9 }),
       snow: new THREE.MeshStandardMaterial({ color: 0xf6f8fb, roughness: 0.95 }),
@@ -759,6 +760,35 @@ export class Twin3D {
         console.warn("digital-twin: cannot build", el, err);
       }
     }
+    // The ceiling keeps lamp light inside even when the level above is hidden or cut away.
+    if (!["garden", "roof"].includes(level.kind)) {
+      const ceiling = (level.height || 260) * S;
+      for (const el of level.elements) {
+        if (el.type !== "room" || !el.points || el.points.length < 3) continue;
+        const m = this._lampOnly(slabGeometry(el.points, 12));
+        m.position.y = ceiling;
+        g.add(m);
+      }
+    }
+  }
+
+  /**
+   * A mesh that only blocks lamp light: it casts shadows for point lights, but not
+   * for the sun or the moon, and it is never drawn. Used for ceilings and the parts
+   * of walls removed by the height cut, so lamps do not shine over them.
+   */
+  _lampOnly(geo) {
+    const m = new THREE.Mesh(geo, this.mats.lampOnly);
+    m.castShadow = true;
+    m.receiveShadow = false;
+    m.userData.lampOnly = true;
+    const all = (geometry) => geometry.setDrawRange(0, Infinity);
+    m.onBeforeRender = (r, sc, cam, geometry) => geometry.setDrawRange(0, 0);
+    m.onAfterRender = (r, sc, cam, geometry) => all(geometry);
+    // Directional lights (sun, moon) render their shadows with an orthographic camera.
+    m.onBeforeShadow = (r, o, cam, shadowCam, geometry) => geometry.setDrawRange(0, shadowCam.isOrthographicCamera ? 0 : Infinity);
+    m.onAfterShadow = (r, o, cam, shadowCam, geometry) => all(geometry);
+    return m;
   }
 
   _pickable(obj, id) {
@@ -1122,6 +1152,18 @@ export class Twin3D {
     const top = joined || roofClip ? wm : this.mats.wallTop;
     const mats = [wm, wm, top, wm, wm, wm];
     for (const [f, to] of pieces) this._box(g, a, ux, uy, f, to, t, 0, H, mats);
+    // Cut walls still keep lamp light inside up to their full height.
+    const fullH = wall.height || level.height || 260;
+    if (H < fullH - 1) {
+      for (const [f, to] of pieces) {
+        if (to - f < 0.5) continue;
+        const m = this._lampOnly(new THREE.BoxGeometry((to - f) * S, (fullH - H) * S, t * S));
+        const c = (f + to) / 2;
+        m.position.set((a[0] + ux * c) * S, ((H + fullH) / 2) * S, (a[1] + uy * c) * S);
+        m.rotation.y = -Math.atan2(uy, ux);
+        g.add(m);
+      }
+    }
     // Lintels above and parapets below the openings.
     for (const op of level.elements) {
       if ((op.type !== "door" && op.type !== "window") || op.wall !== wall.id) continue;
@@ -2073,7 +2115,8 @@ export class Twin3D {
         // Lamps cast shadows, so their light falls through windows and doors.
         this.shadowLights += 1;
         light.castShadow = true;
-        light.shadow.mapSize.set(256, 256);
+        light.shadow.mapSize.set(512, 512);
+        light.shadow.radius = 2;
         light.shadow.bias = -0.004;
         light.shadow.normalBias = 0.03;
         light.shadow.camera.near = 0.05;
@@ -2538,7 +2581,8 @@ export class Twin3D {
     this.controls.target.copy(center);
     this.camera.position.set(center.x + d * 0.45, center.y + d * 0.65, center.z + d * 0.75);
     this.camera.near = Math.max(0.05, radius / 100);
-    this.camera.far = radius * 40;
+    // Far enough that the clouds (at 80 % of it) stay behind the house at full zoom-out.
+    this.camera.far = Math.max(radius * 40, this.controls.maxDistance * 3);
     this.camera.updateProjectionMatrix();
     this.controls.update();
     if (this.hass) this._updateSky(true);
@@ -2570,7 +2614,7 @@ export class Twin3D {
   _updateOcclusion() {
     const occluders = [];
     this.root.traverseVisible((o) => {
-      if (o.isMesh && o.material !== this.mats?.pick && !(o.material?.transparent)) occluders.push(o);
+      if (o.isMesh && !o.userData.lampOnly && o.material !== this.mats?.pick && !(o.material?.transparent)) occluders.push(o);
     });
     const cam = this.camera.position;
     const v = new THREE.Vector3();

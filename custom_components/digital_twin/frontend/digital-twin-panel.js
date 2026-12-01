@@ -856,7 +856,9 @@ class DigitalTwinPanel extends HTMLElement {
     const slant = -Math.sin(((wx.windTo - north) * Math.PI) / 180) * Math.min(30, wx.wind * 2);
     const rot = `transform:rotate(${slant.toFixed(1)}deg)`;
     let html = "";
-    if (wx.clouds > 0.3) html += `<div class="wx-clouds" style="opacity:${Math.min(1, wx.clouds).toFixed(2)}"></div>`;
+    // No cloud layer over the plan: seen from above it would cover the house (and
+    // browsers render its soft gradients with visible grain). Cloud cover shows in the
+    // weather card and in weaker shadows.
     if (wx.fog) html += `<div class="wx-fog" style="opacity:${wx.fog.toFixed(2)}"></div>`;
     if (wx.rain) {
       html += `<div class="wx-rain" style="${rot};opacity:${Math.min(1, 0.4 + wx.rain * 0.6).toFixed(2)}"></div>`;
