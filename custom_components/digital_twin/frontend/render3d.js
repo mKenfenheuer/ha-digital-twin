@@ -1152,8 +1152,21 @@ export class Twin3D {
     const top = joined || roofClip ? wm : this.mats.wallTop;
     const mats = [wm, wm, top, wm, wm, wm];
     for (const [f, to] of pieces) this._box(g, a, ux, uy, f, to, t, 0, H, mats);
-    // Cut walls still keep lamp light inside up to their full height.
+    // Lamp light must not slip through the joints: a post at each end (wall boxes end
+    // at the corner point, which leaves a notch at outer corners) and a skirt along the
+    // foot of the wall, where it meets the ground.
     const fullH = wall.height || level.height || 260;
+    const lampBox = (from, to, y0, y1, th) => {
+      const m = this._lampOnly(new THREE.BoxGeometry((to - from) * S, (y1 - y0) * S, th * S));
+      const c = (from + to) / 2;
+      m.position.set((a[0] + ux * c) * S, ((y0 + y1) / 2) * S, (a[1] + uy * c) * S);
+      m.rotation.y = -Math.atan2(uy, ux);
+      g.add(m);
+    };
+    lampBox(-t / 2, t / 2, -15, Math.max(H, fullH), t);
+    lampBox(len - t / 2, len + t / 2, -15, Math.max(H, fullH), t);
+    lampBox(-t / 2, len + t / 2, -15, 4, t);
+    // Cut walls still keep lamp light inside up to their full height.
     if (H < fullH - 1) {
       for (const [f, to] of pieces) {
         if (to - f < 0.5) continue;
@@ -2117,8 +2130,8 @@ export class Twin3D {
         light.castShadow = true;
         light.shadow.mapSize.set(512, 512);
         light.shadow.radius = 2;
-        light.shadow.bias = -0.004;
-        light.shadow.normalBias = 0.03;
+        light.shadow.bias = -0.0005;
+        light.shadow.normalBias = 0;
         light.shadow.camera.near = 0.05;
         light.shadow.camera.far = light.distance;
       }
