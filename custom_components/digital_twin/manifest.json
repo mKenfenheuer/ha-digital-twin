@@ -1,6 +1,7 @@
 {
   "domain": "digital_twin",
   "name": "Digital Twin",
+  "categories": ["energy", "climate", "blinds_curtains"],
   "codeowners": ["@mKenfenheuer"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
