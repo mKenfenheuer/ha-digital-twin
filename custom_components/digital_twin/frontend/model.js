@@ -125,6 +125,16 @@ export function storeyIndex(levels) {
     }
     out.set(l.id, idx);
   }
+  // A roof with a level in its tip (a loft above the eaves) belongs to that level's
+  // storey: "up to" the loft shows the roof, "up to" the floor below hides it.
+  for (const l of sorted) {
+    if (l.kind !== "roof") continue;
+    const above = sorted.find((o) => o.kind !== "roof" && o.kind !== "garden" && (o.elevation || 0) > (l.elevation || 0));
+    if (above) out.set(l.id, out.get(above.id));
+  }
+  // Keep the indices 0, 1, 2 … without gaps.
+  const used = [...new Set(out.values())].sort((a, b) => a - b);
+  for (const [id, v] of out) out.set(id, used.indexOf(v));
   return out;
 }
 

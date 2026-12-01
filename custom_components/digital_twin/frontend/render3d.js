@@ -672,16 +672,25 @@ export class Twin3D {
     const focus = levels.find((l) => l.id === this.options.focusId);
     const topStorey = focus ? storey.get(focus.id) : Infinity;
     const shown = (l) => storey.get(l.id) <= topStorey;
+    // What lies above a wall: the floors of higher levels (rooms, with 60 cm to spare,
+    // since an upper floor may be set back from the walls below) and roofs.
     this._footprints = levels
       .filter((l) => l.kind !== "garden" && shown(l))
-      .map((l) => ({
-        elevation: l.elevation || 0,
-        // Rooms with 60 cm to spare: an upper floor may be set back from the walls below
-        // (knee walls under the roof) and still sits on them.
-        polys: l.elements
-          .filter((e) => (e.type === "room" || (e.type === "roof" && this.options.showRoof)) && e.points?.length > 2)
-          .map((e) => (e.type === "roof" ? offsetPolygon(roofOutline(e), 30) : offsetPolygon(e.points, 60))),
-      }));
+      .flatMap((l) => [
+        {
+          elevation: l.elevation || 0,
+          floor: true,
+          polys: l.elements.filter((e) => e.type === "room" && e.points?.length > 2).map((e) => offsetPolygon(e.points, 60)),
+        },
+        {
+          elevation: l.elevation || 0,
+          floor: false,
+          polys: this.options.showRoof
+            ? l.elements.filter((e) => e.type === "roof" && e.points?.length > 2).map((e) => offsetPolygon(roofOutline(e), 30))
+            : [],
+        },
+      ])
+      .filter((f) => f.polys.length);
     const levelY = (l) => ((l.elevation || 0) + this.options.explode * storey.get(l.id)) * S;
     this._cutPlane = Number.isFinite(this._cutE) ? new THREE.Plane(new THREE.Vector3(0, -1, 0), this._cutE * S) : null;
     // Roof volumes: walls reaching into a roof are trimmed along its slopes.
@@ -1174,18 +1183,45 @@ export class Twin3D {
     const uy = (wall.y2 - wall.y1) / len;
     const top0 = this._wallTop(level, wall, Math.min(wallH, wall.height || level.height || 260));
     const joined = top0.joined;
-    let H = top0.h;
-    // The dark cut face only shows where a wall really ends (dollhouse view).
-    const roofClip = this._roofClipFor(level, wall, H);
-    // Under a roof, walls without a fixed height rise until they meet it (gables
-    // up to the ridge); the roof planes trim them along the slopes.
-    if (roofClip && !wall.height && !(this.options.explode > 0)) {
-      H = Math.min(Math.max(H, roofClip.topAbs - (level.elevation || 0)), wallH);
+    const H0 = top0.h;
+    const elev = level.elevation || 0;
+    // Along the wall, the highest roof above each spot trims it: a facade under the main
+    // roof and a cross gable follows both. Sections are found every 5 cm.
+    const segs = [];
+    const step = 5;
+    for (let s0 = -t / 2; s0 < len + t / 2 - 0.01; s0 += step) {
+      const s1 = Math.min(len + t / 2, s0 + step);
+      const m = (s0 + s1) / 2;
+      const clip = this._roofClipFor(level, wall, H0, [a[0] + ux * m, a[1] + uy * m]);
+      const last = segs[segs.length - 1];
+      if (last && last.clip === clip) last.to = s1;
+      else segs.push({ from: s0, to: s1, clip });
     }
-    const wm = roofClip ? this._clipMat(roofClip, this.mats.wall) : this.mats.wall;
-    const top = joined || roofClip ? wm : this.mats.wallTop;
-    const mats = [wm, wm, top, wm, wm, wm];
-    for (const [f, to] of pieces) this._box(g, a, ux, uy, f, to, t, 0, H, mats);
+    for (const sg of segs) {
+      let h = H0;
+      // Under a roof, walls without a fixed height rise until they meet it (gables up
+      // to the ridge); the roof planes trim them along the slopes. A wall with a floor
+      // above ends at that floor.
+      if (sg.clip && !wall.height && !top0.floor && !(this.options.explode > 0)) {
+        h = Math.min(Math.max(H0, sg.clip.topAbs - elev), wallH);
+      }
+      const wm = sg.clip ? this._clipMat(sg.clip, this.mats.wall) : this.mats.wall;
+      // The dark cut face only shows where a wall really ends (dollhouse view).
+      const topMat = joined || sg.clip ? wm : this.mats.wallTop;
+      sg.h = h;
+      sg.mats = [wm, wm, topMat, wm, wm, wm];
+    }
+    const H = Math.max(...segs.map((sg) => sg.h));
+    // A box from f to `to`, split where the roof above changes; top null = wall top.
+    const boxes = (f, to, y0, top) => {
+      for (const sg of segs) {
+        const lo = Math.max(f, sg.from);
+        const hi = Math.min(to, sg.to);
+        if (hi - lo < 0.01) continue;
+        this._box(g, a, ux, uy, lo, hi, t, y0, top === null ? sg.h : Math.min(top, sg.h), sg.mats);
+      }
+    };
+    for (const [f, to] of pieces) boxes(f, to, 0, null);
     // Lamp light must not slip through the joints: a post at each end and a skirt
     // along the foot of the wall, where it meets the ground.
     const fullH = wall.height || level.height || 260;
@@ -1215,11 +1251,11 @@ export class Twin3D {
       if ((op.type !== "door" && op.type !== "window") || op.wall !== wall.id) continue;
       const og = openingGeometry(wall, op);
       if (op.type === "door") {
-        this._box(g, a, ux, uy, og.start, og.end, t, op.height || 210, H, mats);
+        boxes(og.start, og.end, op.height || 210, null);
       } else {
         const sill = op.sill ?? 90;
-        this._box(g, a, ux, uy, og.start, og.end, t, 0, Math.min(sill, H), mats);
-        this._box(g, a, ux, uy, og.start, og.end, t, sill + (op.height || 120), H, mats);
+        boxes(og.start, og.end, 0, sill);
+        boxes(og.start, og.end, sill + (op.height || 120), null);
       }
     }
   }
@@ -1236,9 +1272,9 @@ export class Twin3D {
   }
 
   /** The roof whose volume this wall reaches into, if any. */
-  _roofClipFor(level, wall, H) {
+  _roofClipFor(level, wall, H, at = null) {
     const top = (level.elevation || 0) + H;
-    const mid = [(wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2];
+    const mid = at || [(wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2];
     // Where roofs overlap (main roof and cross gable), the highest roof at this spot counts.
     let best = null;
     let bestH = -Infinity;
@@ -1274,15 +1310,21 @@ export class Twin3D {
     if (this.options.explode > 0 || wall.height || elev + H >= this._cutE) return { h: Math.min(H, this._cutE - elev), joined: false };
     const mid = [(wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2];
     let best = null;
+    let floor = false;
     for (const f of this._footprints || []) {
-      if (f.elevation <= elev || (best !== null && f.elevation >= best)) continue;
-      if (f.polys.some((poly) => pointInPolygon(mid, poly))) best = f.elevation;
+      if (f.elevation <= elev || (best !== null && f.elevation > best)) continue;
+      if (best !== null && f.elevation === best && !f.floor) continue;
+      if (f.polys.some((poly) => pointInPolygon(mid, poly))) {
+        best = f.elevation;
+        floor = f.floor;
+      }
     }
     if (best === null) return { h: H, joined: false };
     const gap = best - (elev + H);
     if (gap < 0 || gap > 120) return { h: H, joined: false };
-    // Joined up to the next storey, unless the cut runs in between.
-    return best > this._cutE ? { h: this._cutE - elev, joined: false } : { h: best - elev, joined: true };
+    // Joined up to the next storey, unless the cut runs in between. Under a floor the
+    // wall ends there (it does not rise on into a roof above that floor).
+    return best > this._cutE ? { h: this._cutE - elev, joined: false } : { h: best - elev, joined: true, floor };
   }
 
   /** Persistent animation state per key; `value` is null until the first state arrives. */
