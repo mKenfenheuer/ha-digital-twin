@@ -804,10 +804,17 @@ export class Twin3D {
       }
     }
     // The ceiling keeps lamp light inside even when the level above is hidden or cut away.
+    // Rooms open up to the roof (no floor above, a shown roof over them) have none: the
+    // roof is their ceiling.
     if (!["garden", "roof"].includes(level.kind)) {
       const ceiling = (level.height || 260) * S;
+      const elev = level.elevation || 0;
       for (const el of level.elements) {
         if (el.type !== "room" || !el.points || el.points.length < 3) continue;
+        const c = polygonCentroid(el.points);
+        const floorAbove = (this._footprints || []).some((f) => f.floor && f.elevation > elev && f.polys.some((poly) => pointInPolygon(c, poly)));
+        const roofAbove = (this._roofClips || []).some((r) => r.el.style !== "flat" && r.baseAbs > elev && pointInPolygon(c, r.poly));
+        if (!floorAbove && roofAbove) continue;
         const m = this._lampOnly(slabGeometry(el.points, 12));
         m.position.y = ceiling;
         g.add(m);
