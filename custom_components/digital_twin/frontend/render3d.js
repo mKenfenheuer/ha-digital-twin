@@ -29,6 +29,7 @@ import {
   LINE_KINDS,
   formatValue,
   offsetPolygon,
+  polygonArea,
   pointInPolygon,
   polygonCentroid,
   pvModules,
@@ -158,28 +159,30 @@ const quad = (a, b, c, d) => [
   [a, c, d],
 ];
 
-/** Split roof triangles into sloped tops (snow can lie there) and vertical gable walls. */
+/**
+ * Keep the sloped roof faces only. The vertical gable triangles are left
+ * open: the walls below reach up to the roof and close it at the wall line.
+ */
 function splitRoof(tris) {
   const top = [];
-  const sides = [];
   for (const [a, b, c] of tris) {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const len = Math.hypot(n[0], n[1], n[2]) || 1;
-    (Math.abs(n[1]) / len > 0.25 ? top : sides).push([a, b, c]);
+    if (Math.abs(n[1]) / len > 0.25) top.push([a, b, c]);
   }
-  return { top: top.length ? triGeometry(top) : null, sides: sides.length ? triGeometry(sides) : null, topTris: top };
+  return { top: top.length ? triGeometry(top) : null, topTris: top };
 }
 
-/** Roof faces for gable, hip, shed and flat roofs: { top, sides } geometries. */
+/** Roof surfaces for gable, hip, shed and flat roofs: { top, topTris }. */
 function roofGeometry(el) {
   const base = offsetPolygon(el.points, el.overhang ?? 40);
   const pitch = Math.tan(((el.pitch ?? 35) * Math.PI) / 180);
   const P = (p, h = 0) => [p[0], h, p[1]];
   const tris = [];
   if (el.style === "flat") {
-    return { top: slabGeometry(base, 25), sides: null, topTris: [[[0, 25, 0], [0, 25, 100], [100, 25, 0]]] };
+    return { top: slabGeometry(base, 25), topTris: [[[0, 25, 0], [0, 25, 100], [100, 25, 0]]] };
   }
   if ((el.style === "gable" || el.style === "hip") && base.length === 4) {
     const r = gableRidge({ ...el, points: base });
@@ -234,6 +237,111 @@ function roofGeometry(el) {
   const apex = P(c, minD * pitch);
   for (let i = 0; i < base.length; i++) tris.push([P(base[i]), P(base[(i + 1) % base.length]), apex]);
   return splitRoof(tris);
+}
+
+// ------------------------------------------------------------ roof valleys
+// Where two roofs overlap (main roof and cross gable), each one is cut away
+// where it lies below the other, so they meet in valleys instead of running
+// through each other. Works in plan coordinates with half-planes.
+
+/** Height plane h = a·x + b·y + c of a roof triangle ([x, h, y] points), or null if vertical. */
+function heightPlane([p, q, r], dh = 0) {
+  const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+  const v = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+  const nx = u[1] * v[2] - u[2] * v[1];
+  const ny = u[2] * v[0] - u[0] * v[2];
+  const nz = u[0] * v[1] - u[1] * v[0];
+  if (Math.abs(ny) < 1e-9) return null;
+  const a = -nx / ny;
+  const b = -nz / ny;
+  return { a, b, c: p[1] + dh - a * p[0] - b * p[2] };
+}
+
+/** Keep the part of a convex polygon where a·x + b·y + c <= 0. */
+function clipHalf(poly, { a, b, c }) {
+  const out = [];
+  const f = (p) => a * p[0] + b * p[1] + c;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    const fp = f(p);
+    const fq = f(q);
+    if (fp <= 0) out.push(p);
+    if ((fp < 0 && fq > 0) || (fp > 0 && fq < 0)) {
+      const t = fp / (fp - fq);
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    }
+  }
+  return out;
+}
+
+function isConvex(poly) {
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [p, q, r] = [poly[i], poly[(i + 1) % poly.length], poly[(i + 2) % poly.length]];
+    const cr = (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]);
+    if (Math.abs(cr) < 1e-6) continue;
+    if (sign && Math.sign(cr) !== sign) return false;
+    sign = Math.sign(cr);
+  }
+  return true;
+}
+
+/** The space under a convex roof: footprint half-planes plus its surface planes (absolute heights). */
+function roofVolume(el, baseAbs) {
+  if (el.style === "flat") return null;
+  const poly = offsetPolygon(el.points, el.overhang ?? 40);
+  if (poly.length < 3 || !isConvex(poly)) return null;
+  const sgn = polygonArea(poly) > 0 ? 1 : -1;
+  const sides = poly.map((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    // Inside is where the cross product has the polygon's orientation.
+    return { a: sgn * (q[1] - p[1]), b: -sgn * (q[0] - p[0]), c: sgn * ((q[0] - p[0]) * p[1] - (q[1] - p[1]) * p[0]) };
+  });
+  const planes = [];
+  for (const t of roofGeometry(el).topTris) {
+    const pl = heightPlane(t, baseAbs);
+    if (pl && !planes.some((o) => Math.abs(o.a - pl.a) < 1e-6 && Math.abs(o.b - pl.b) < 1e-6 && Math.abs(o.c - pl.c) < 0.01)) planes.push(pl);
+  }
+  return planes.length ? { sides, planes, baseAbs } : null;
+}
+
+/** Roof triangles minus the parts that lie below one of the other roof volumes. */
+function cutRoofTris(tris, baseAbs, volumes) {
+  const out = [];
+  for (const t of tris) {
+    const own = heightPlane(t, baseAbs);
+    let pieces = [t.map((p) => [p[0], p[2]])];
+    if (own) {
+      for (const vol of volumes) {
+        // Below the other roof: own height < its surface plane (2 cm tolerance).
+        const below = vol.planes.map((pl) => ({ a: own.a - pl.a, b: own.b - pl.b, c: own.c - pl.c + 2 }));
+        // Only above the other roof's eaves: a lower roof (a bay) under an overhang stays.
+        const aboveEaves = { a: -own.a, b: -own.b, c: -own.c + vol.baseAbs };
+        const hps = [...vol.sides, aboveEaves, ...below];
+        const next = [];
+        for (const piece of pieces) {
+          let cur = piece;
+          for (const h of hps) {
+            const outside = clipHalf(cur, { a: -h.a, b: -h.b, c: -h.c });
+            if (outside.length >= 3) next.push(outside);
+            cur = clipHalf(cur, h);
+            if (cur.length < 3) break;
+          }
+        }
+        pieces = next;
+      }
+    }
+    for (const poly of pieces) {
+      const lift = (p) => [p[0], own ? own.a * p[0] + own.b * p[1] + own.c - baseAbs : t[0][1], p[1]];
+      for (let i = 1; i < poly.length - 1; i++) {
+        const tri = [lift(poly[0]), lift(poly[i]), lift(poly[i + 1])];
+        const area = Math.abs((tri[1][0] - tri[0][0]) * (tri[2][2] - tri[0][2]) - (tri[1][2] - tri[0][2]) * (tri[2][0] - tri[0][0]));
+        if (area > 0.5) out.push(tri);
+      }
+    }
+  }
+  return out;
 }
 
 function disposeTree(obj) {
@@ -450,7 +558,6 @@ export class Twin3D {
     this.mats = {
       wall: new THREE.MeshStandardMaterial({ color: 0xf4f1ec, roughness: 0.9 }),
       wallTop: new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.9 }),
-      gable: new THREE.MeshStandardMaterial({ color: 0xf4f1ec, roughness: 0.9, side: THREE.DoubleSide }),
       snow: new THREE.MeshStandardMaterial({ color: 0xf6f8fb, roughness: 0.95 }),
       grass: new THREE.MeshStandardMaterial({ color: 0x6f9a58, roughness: 1 }),
       frame: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }),
@@ -487,10 +594,6 @@ export class Twin3D {
     const elevations = [...new Set(levels.map((l) => l.elevation || 0))].sort((a, b) => a - b);
     const levelY = (l) => ((l.elevation || 0) + this.options.explode * elevations.indexOf(l.elevation || 0)) * S;
     this._cutPlane = Number.isFinite(this._cutE) ? new THREE.Plane(new THREE.Vector3(0, -1, 0), this._cutE * S) : null;
-    for (const m of [this.mats.gable]) {
-      m.clippingPlanes = this._cutPlane ? [this._cutPlane] : null;
-      m.clipShadows = true;
-    }
     // Roof volumes: walls reaching into a roof are trimmed along its slopes.
     this._roofClips = [];
     if (this.options.showRoof) {
@@ -501,7 +604,9 @@ export class Twin3D {
           const yOff = levelY(l) + baseCm * S;
           const planes = [];
           const seen = new Set();
+          let maxH = 0;
           for (const [a, b, c] of roofGeometry(r).topTris) {
+            maxH = Math.max(maxH, a[1], b[1], c[1]);
             const A = new THREE.Vector3(a[0] * S, a[1] * S + yOff, a[2] * S);
             const B = new THREE.Vector3(b[0] * S, b[1] * S + yOff, b[2] * S);
             const C = new THREE.Vector3(c[0] * S, c[1] * S + yOff, c[2] * S);
@@ -515,7 +620,7 @@ export class Twin3D {
               planes.push(plane);
             }
           }
-          this._roofClips.push({ el: r, poly: offsetPolygon(r.points, r.overhang ?? 40), baseAbs: (l.elevation || 0) + baseCm, planes, mats: new Map() });
+          this._roofClips.push({ el: r, poly: offsetPolygon(r.points, r.overhang ?? 40), baseAbs: (l.elevation || 0) + baseCm, topAbs: (l.elevation || 0) + baseCm + maxH, planes, mats: new Map() });
         }
       }
     }
@@ -914,9 +1019,16 @@ export class Twin3D {
     const a = [wall.x1, wall.y1];
     const ux = (wall.x2 - wall.x1) / len;
     const uy = (wall.y2 - wall.y1) / len;
-    const { h: H, joined } = this._wallTop(level, wall, Math.min(wallH, wall.height || level.height || 260));
+    const top0 = this._wallTop(level, wall, Math.min(wallH, wall.height || level.height || 260));
+    const joined = top0.joined;
+    let H = top0.h;
     // The dark cut face only shows where a wall really ends (dollhouse view).
     const roofClip = this._roofClipFor(level, wall, H);
+    // Under a roof, walls without a fixed height rise until they meet it (gables
+    // up to the ridge); the roof planes trim them along the slopes.
+    if (roofClip && !wall.height && !(this.options.explode > 0)) {
+      H = Math.min(Math.max(H, roofClip.topAbs - (level.elevation || 0)), wallH);
+    }
     const wm = roofClip ? this._clipMat(roofClip, this.mats.wall) : this.mats.wall;
     const top = joined || roofClip ? wm : this.mats.wallTop;
     const mats = [wm, wm, top, wm, wm, wm];
@@ -954,7 +1066,8 @@ export class Twin3D {
     let best = null;
     let bestH = -Infinity;
     for (const r of this._roofClips || []) {
-      if (top <= r.baseAbs + 1 || !pointInPolygon(mid, r.poly)) continue;
+      // A roof resting on the wall (or just above it) counts too.
+      if (top < r.baseAbs - 5 || !pointInPolygon(mid, r.poly)) continue;
       const h = r.baseAbs + roofHeightAt(r.el, mid);
       if (h > bestH) {
         bestH = h;
@@ -1278,7 +1391,16 @@ export class Twin3D {
 
   _roof(el, level, g) {
     if (!el.points || el.points.length < 3) return;
-    const { top, sides } = roofGeometry(el);
+    let { top, topTris } = roofGeometry(el);
+    // Cut away what lies below other roofs, so overlapping roofs form valleys.
+    const baseCm = el.base ?? (level.kind === "roof" ? 0 : level.height || 260);
+    const baseAbs = (level.elevation || 0) + baseCm;
+    const volumes = el.style === "flat" ? [] : (this._roofClips || []).filter((r) => r.el !== el).map((r) => roofVolume(r.el, r.baseAbs)).filter(Boolean);
+    if (volumes.length) {
+      top.dispose();
+      const tris = cutRoofTris(topTris, baseAbs, volumes);
+      top = tris.length ? triGeometry(tris) : null;
+    }
     const mat = new THREE.MeshStandardMaterial({
       color: el.color || 0xb45f45,
       roughness: 0.8,
@@ -1292,18 +1414,13 @@ export class Twin3D {
     mat.userData.base = mat.color.clone();
     this.snowMats.push(mat);
     const baseY = (el.base ?? (level.kind === "roof" ? 0 : level.height || 260)) * S;
-    for (const [geo, m] of [
-      [top, mat],
-      [sides, this.mats.gable],
-    ]) {
-      if (!geo) continue;
-      const mesh = new THREE.Mesh(geo, m);
-      mesh.position.y = baseY;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      g.add(mesh);
-      this._pickable(mesh, el.id);
-    }
+    if (!top) return;
+    const mesh = new THREE.Mesh(top, mat);
+    mesh.position.y = baseY;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
+    this._pickable(mesh, el.id);
   }
 
   // ------------------------------------------------------------ energy
