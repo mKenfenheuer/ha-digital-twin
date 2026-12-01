@@ -82,22 +82,23 @@ const HVAC = { heat: 0xf97316, cool: 0x38bdf8, fan: 0xe2e8f0 };
  * nearly transparent pixels into coloured speckles.
  */
 function alphaTexture(w, h, alphaAt) {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const g = c.getContext("2d");
-  const img = g.createImageData(w, h);
+  // Built from raw pixels, not a canvas: browsers with fingerprinting protection
+  // (Safari, Firefox, Brave) add random noise to canvas pixels, which showed as grain.
+  const data = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-      img.data[i + 3] = Math.round(255 * Math.max(0, Math.min(1, alphaAt(x, y))));
+      // Rows are stored bottom-up, so the image keeps the canvas orientation.
+      const i = ((h - 1 - y) * w + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+      data[i + 3] = Math.round(255 * Math.max(0, Math.min(1, alphaAt(x, y))));
     }
   }
-  g.putImageData(img, 0, 0);
-  // Pure white with integer alpha survives the browser's premultiply/un-premultiply exactly.
-  const tex = new THREE.CanvasTexture(c);
+  const tex = new THREE.DataTexture(data, w, h);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
   return tex;
 }
 
@@ -2451,18 +2452,23 @@ export class Twin3D {
       this.flakes.geometry.setDrawRange(0, flakeN);
       this.flakes.geometry.attributes.position.needsUpdate = true;
     }
-    // Clouds.
+    // Clouds: far away in the sky around the camera, just above the horizon, so they
+    // never come between the camera and the house.
     const cloudsN = wx ? Math.round(this.clouds.children.length * Math.min(1, wx.clouds * 1.1)) : 0;
-    const cr = (this._radius || 10) * 3;
+    const cam = this.camera.position;
+    const D = this.camera.far * 0.8;
     const shade = new THREE.Color(0x3a4150).lerp(new THREE.Color(0xffffff), (this._skyDay ?? 1) * (1 - 0.45 * Math.max(wx?.rain || 0, wx?.snow || 0, (wx?.clouds || 0) - 0.5)));
     this.clouds.children.forEach((sp, i) => {
       sp.visible = i < cloudsN;
       if (!sp.visible) return;
       const u = sp.userData;
-      u.u = (u.u + dt * (0.004 + wind * 0.0012) * Math.sin(windA) + 1) % 1;
-      u.v = (u.v - dt * (0.004 + wind * 0.0012) * Math.cos(windA) + 1) % 1;
-      sp.position.set(c.x + (u.u - 0.5) * cr * 2, c.y + cr * (0.32 + u.h * 0.12), c.z + (u.v - 0.5) * cr * 2);
-      sp.scale.set(cr * 0.6, cr * 0.3, 1);
+      // Drift around the horizon with the wind.
+      u.u = (u.u + dt * (0.0015 + wind * 0.0004) * (Math.sin(windA) >= 0 ? 1 : -1) + 1) % 1;
+      const a = u.u * Math.PI * 2;
+      const e = ((3 + u.h * 6) * Math.PI) / 180;
+      sp.position.set(cam.x + Math.sin(a) * Math.cos(e) * D, cam.y + Math.sin(e) * D, cam.z - Math.cos(a) * Math.cos(e) * D);
+      const k = 0.75 + u.v * 0.5;
+      sp.scale.set(D * 0.42 * k, D * 0.13 * k, 1);
       sp.material.color.copy(shade);
       sp.material.opacity = 0.35 + 0.5 * Math.min(1, wx.clouds);
     });
