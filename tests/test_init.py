@@ -169,3 +169,20 @@ async def test_card_module_loaded_on_dashboards(hass: HomeAssistant, hass_client
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert not any("digital-twin-card.js" in u for u in hass.data[DATA_EXTRA_MODULE_URL].urls)
+
+
+def test_backend_accepts_every_frontend_element_type() -> None:
+    """Every element type the editor can create passes the storage schema."""
+    import re
+    from pathlib import Path
+
+    from custom_components.digital_twin.store import ELEMENT_SCHEMA
+
+    model = (
+        Path(__file__).parent.parent / "custom_components/digital_twin/frontend/model.js"
+    ).read_text(encoding="utf-8")
+    block = model.split("ELEMENT_DEFAULTS = {", 1)[1].split("\n};", 1)[0]
+    types = re.findall(r"^  ([a-z_]+): ", block, re.M)
+    assert "column" in types and "wall" in types
+    for t in types:
+        ELEMENT_SCHEMA({"id": f"{t}_1", "type": t})

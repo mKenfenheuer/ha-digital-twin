@@ -34,6 +34,7 @@ ELEMENT_SCHEMA = vol.Schema(
                 "device",
                 "shape",
                 "tree",
+                "column",
                 "roof",
                 "label",
                 "pv",
