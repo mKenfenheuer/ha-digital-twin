@@ -486,7 +486,7 @@ class DigitalTwinPanel extends HTMLElement {
         ${iconButton('data-h="undo"', I.mdiUndo, "Undo", this._undo.length ? "" : "disabled")}
         ${iconButton('data-h="redo"', I.mdiRedo, "Redo", this._redo.length ? "" : "disabled")}
         ${iconButton('data-menu="more"', I.mdiDotsVertical, "More")}
-        <button class="ha-btn ${dirty ? "filled" : "text"} onbar" data-h="save" ${dirty ? "" : "disabled"}>${svgIcon(I.mdiContentSave)}${dirty ? "Save" : "Saved"}</button>`;
+        <button class="ha-btn ${dirty ? "filled" : "text"} onbar" data-h="save" ${dirty ? "" : "disabled"} title="${dirty ? "Save" : "Saved"}">${svgIcon(I.mdiContentSave)}<span class="lbl">${dirty ? "Save" : "Saved"}</span></button>`;
     } else if (levels.length) {
       actions = iconButton('data-menu="roommode"', I.mdiPaletteOutline, "Room colouring");
     }

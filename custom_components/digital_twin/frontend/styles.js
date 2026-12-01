@@ -1,7 +1,10 @@
 export const STYLES = `
 :host {
   display: block;
-  height: 100%;
+  /* Home Assistant puts custom panels into a container without a fixed height,
+     so the panel takes the viewport height itself (like other HA pages). */
+  height: 100vh;
+  height: 100dvh;
   --dt-accent: var(--primary-color, #03a9f4);
   --dt-on-accent: var(--text-primary-color, #fff);
   --dt-bg: var(--primary-background-color, #fafafa);
@@ -248,6 +251,11 @@ input.switch, .switchrow input[type=checkbox] { width: 36px; height: 20px; accen
   .main-title { display: none; }
   .tab { padding: 0 12px; min-width: 48px; }
   .tab span { display: none; }
+  .tab { min-width: 44px; padding: 0 10px; }
+  .toolbar { padding-right: 4px; }
+  .actions .icon-btn { width: 40px; height: 40px; }
+  .ha-btn.onbar { padding: 0 10px; }
+  .ha-btn.onbar .lbl { display: none; }
   .side { position: absolute; right: 0; left: 0; bottom: 0; width: auto; max-height: 60%; z-index: 4; border-left: 0; padding-top: 0;
     border-radius: 16px 16px 0 0; box-shadow: var(--dt-elev); transform: translateY(calc(100% - 48px)); transition: transform .25s; }
   .side.open { transform: none; }

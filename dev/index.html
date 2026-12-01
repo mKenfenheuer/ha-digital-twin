@@ -28,7 +28,8 @@
   if (q0.get("view")) localStorage.setItem("digital-twin:view", JSON.stringify(q0.get("view")));
   localStorage.removeItem("digital-twin:level");
 </script>
-<digital-twin-panel></digital-twin-panel>
+<!-- Like Home Assistant: the panel sits in a container without a fixed height. -->
+<partial-panel-resolver style="display:block"><ha-panel-custom style="display:block"><digital-twin-panel></digital-twin-panel></ha-panel-custom></partial-panel-resolver>
 <div id="snack"></div>
 <script type="module">
   // Simulated Home Assistant for developing the panel without a real instance.
