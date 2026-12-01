@@ -63,7 +63,7 @@ Open **Digital Twin** in the sidebar and choose **Edit** (administrators only). 
 - create one level per Home Assistant floor with *Use my Home Assistant floors*, or
 - load the demo house to try everything out.
 
-All levels share one coordinate system in centimetres. Draw the garage, the roof and the garden in the same place as the house, so that everything lines up in 3D. Use the level's *elevation* to stack it (for example ground floor 0 cm, upper floor 290 cm, roof 580 cm). A garden level slightly below 0 (for example −5 cm) avoids flickering with the house floor. Levels whose elevations differ by 50 cm or less form one storey: the garden, the ground floor and the garage stay together when you pull the levels apart in 3D, and each one shows the others dimmed in the plan.
+All levels share one coordinate system in centimetres. Draw the garage, the roof and the garden in the same place as the house, so that everything lines up in 3D. Use the level's *elevation* to stack it (for example ground floor 0 cm, upper floor 290 cm, roof 580 cm). A garden level slightly below 0 (for example −5 cm) avoids flickering with the house floor. Levels whose elevations differ by 50 cm or less form one storey: the garden, the ground floor and the garage. The plan and the 3D view show one entry per storey and draw its levels together; the editor keeps one entry per level, so you choose where you draw, and shows the other levels of the storey dimmed.
 
 ### Tools
 

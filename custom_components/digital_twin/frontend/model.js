@@ -128,6 +128,29 @@ export function storeyIndex(levels) {
   return out;
 }
 
+// Which level names a storey: a floor before a garage, a garage before the garden.
+const STOREY_RANK = { floor: 0, attic: 0, basement: 0, other: 1, roof: 1, garage: 2, garden: 3 };
+
+/**
+ * Storeys from bottom to top: { main, levels }. levels lists the garden first and the
+ * main level last (drawing order); main names the storey.
+ */
+export function storeys(levels) {
+  const idx = storeyIndex(levels);
+  const groups = [];
+  for (const l of levels) (groups[idx.get(l.id)] ||= []).push(l);
+  return groups.filter(Boolean).map((g) => {
+    const main = [...g].sort((a, b) => (STOREY_RANK[a.kind] ?? 1) - (STOREY_RANK[b.kind] ?? 1))[0];
+    const order = [...g].sort((a, b) => (a === main) - (b === main) || (b.kind === "garden") - (a.kind === "garden"));
+    return { main, levels: order };
+  });
+}
+
+/** All levels on the same storey as this one, in drawing order (this one's storey main last). */
+export function storeyLevels(level, levels) {
+  return storeys(levels).find((s) => s.levels.includes(level))?.levels || [level];
+}
+
 /** Levels drawn dimmed below a plan: the chosen underlay plus every other level on the same storey. */
 export function ghostLevels(level, levels) {
   const storey = storeyIndex(levels);

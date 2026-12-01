@@ -8,7 +8,7 @@
 // Loaded on every dashboard by the integration (frontend extra module).
 
 import { STYLES } from "./styles.js";
-import { levelBounds, normalizeConfig, roomSensors, stateOf, tapTarget } from "./model.js";
+import { levelBounds, normalizeConfig, roomSensors, stateOf, storeyLevels, tapTarget } from "./model.js";
 import { STATIC_DEFS, renderPlan } from "./render2d.js";
 import { skyState } from "./astro.js";
 import { weatherState } from "./weather.js";
@@ -395,8 +395,11 @@ class DigitalTwinCard extends HTMLElement {
     if (!rect.width || !rect.height) return;
     if (refit || !this._vp || this._vp.id !== level.id) {
       // The level itself fills the card; the garden around it shows where there is room.
-      const own = levelBounds(level, []);
-      const b = level.kind === "garden" || !Number.isFinite(own.minX) ? levelBounds(level, this._twinConfig.levels) : own;
+      // The house levels of the storey (ground floor and garage, not the plot) fill the card.
+      const house = storeyLevels(level, this._twinConfig.levels).filter((l) => l.kind !== "garden" && l.elements.length);
+      const b = house.length
+        ? house.map((l) => levelBounds(l, [])).reduce((a, c) => ({ minX: Math.min(a.minX, c.minX), minY: Math.min(a.minY, c.minY), maxX: Math.max(a.maxX, c.maxX), maxY: Math.max(a.maxY, c.maxY) }))
+        : levelBounds(level, this._twinConfig.levels);
       const bw = Math.max(200, b.maxX - b.minX);
       const bh = Math.max(200, b.maxY - b.minY);
       const pad = 16;
@@ -462,10 +465,12 @@ class DigitalTwinCard extends HTMLElement {
     const ids = new Set(["sun.sun"]);
     const wx = weatherState(this._hass, this._twinConfig.settings);
     if (wx?.entity) ids.add(wx.entity);
-    const json = JSON.stringify(level.elements);
+    // The plan shows the whole storey (garden, ground floor, garage).
+    const elements = storeyLevels(level, this._twinConfig.levels).flatMap((l) => l.elements);
+    const json = JSON.stringify(elements);
     for (const m of json.matchAll(/"([a-z_]+\.[a-z0-9_]+)"/g)) if (this._hass.states[m[1]]) ids.add(m[1]);
     // Room sensors are found through their areas.
-    for (const el of level.elements) {
+    for (const el of elements) {
       if (el.type === "room") for (const v of Object.values(roomSensors(this._hass, el))) if (v) ids.add(v);
     }
     this._idsFor = level;

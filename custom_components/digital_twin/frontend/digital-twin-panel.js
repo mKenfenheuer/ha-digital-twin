@@ -18,7 +18,8 @@ import {
   emptyConfig,
   esc,
   levelBounds,
-  storeyIndex,
+  storeys,
+  storeyLevels,
   newElement,
   newLevel,
   normalizeConfig,
@@ -455,7 +456,8 @@ class DigitalTwinPanel extends HTMLElement {
         }
       }
     };
-    scan(level);
+    // The live plan draws the whole storey.
+    for (const l of this._view === "edit" ? [level] : storeyLevels(level, this._config.levels)) scan(l);
     return [...ids].map((id) => h.states[id]);
   }
 
@@ -503,10 +505,21 @@ class DigitalTwinPanel extends HTMLElement {
     const showLevels = v !== "3d" && levels.length > 0;
     this.$levelbar.style.display = showLevels ? "" : "none";
     if (showLevels) {
-      this.$levelbar.innerHTML = levels
+      // The live plan has one chip per storey (garden and garage belong to the ground
+      // floor); the editor keeps one chip per level, since you draw on one level.
+      const chips =
+        v === "edit"
+          ? levels.map((l) => ({ id: l.id, kind: l.kind, name: l.name, on: l.id === this._levelId }))
+          : storeys(levels).map((st) => ({
+              id: st.main.id,
+              kind: st.main.kind,
+              name: st.main.name,
+              on: st.levels.some((l) => l.id === this._levelId),
+            }));
+      this.$levelbar.innerHTML = chips
         .map(
-          (l) =>
-            `<button class="chip ${l.id === this._levelId ? "selected" : ""}" data-h="level" data-v="${l.id}">${svgIcon(LEVEL_ICONS[l.kind] || I.mdiLayersOutline)}<span>${esc(l.name)}</span></button>`
+          (c) =>
+            `<button class="chip ${c.on ? "selected" : ""}" data-h="level" data-v="${c.id}">${svgIcon(LEVEL_ICONS[c.kind] || I.mdiLayersOutline)}<span>${esc(c.name)}</span></button>`
         )
         .join("");
       const active = this.$levelbar.querySelector(".chip.selected");
@@ -702,17 +715,11 @@ class DigitalTwinPanel extends HTMLElement {
     } else if (v === "3d") {
       const o = this._opts3d;
       // One choice per storey: levels at the same height (garden, ground floor, garage) belong together.
-      const levels = cfg.levels.filter((l) => l.show_in_3d !== false);
-      const storey = storeyIndex(levels);
-      const storeys = [];
-      for (const l of [...levels].sort((a, b) => storey.get(a.id) - storey.get(b.id) || (a.kind === "garden") - (b.kind === "garden"))) {
-        (storeys[storey.get(l.id)] ||= []).push(l);
-      }
       const focusOpts = [`<option value="">All levels</option>`]
         .concat(
-          storeys.map((group) => {
-            const sel = group.some((l) => l.id === o.focusId) ? "selected" : "";
-            return `<option value="${group[0].id}" ${sel}>Up to ${esc(group.map((l) => l.name).join(" + "))}</option>`;
+          storeys(cfg.levels.filter((l) => l.show_in_3d !== false)).map((st) => {
+            const sel = st.levels.some((l) => l.id === o.focusId) ? "selected" : "";
+            return `<option value="${st.main.id}" ${sel}>Up to ${esc(st.main.name)}</option>`;
           })
         )
         .join("");

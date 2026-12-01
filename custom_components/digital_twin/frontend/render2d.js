@@ -41,6 +41,7 @@ import {
   roofDrainage,
   roofOutline,
   ghostLevels,
+  storeyLevels,
 } from "./model.js";
 
 export { gableRidge };
@@ -709,45 +710,54 @@ function shadowsSvg(ctx, level) {
 
 // ------------------------------------------------------------------ main
 
-function levelLayers(ctx, level, ghost) {
-  const els = level.elements;
-  const of = (type) => els.filter((e) => e.type === type);
+/**
+ * SVG layers of one level, or of several levels drawn as one (a storey in the live
+ * plan: garden, ground floor and garage). Each layer covers all of them, so the
+ * night shade and the lamp glows exist once.
+ */
+function levelLayers(ctx, levelOrList, ghost) {
+  const lvls = Array.isArray(levelOrList) ? levelOrList : [levelOrList];
+  // [element, its level] pairs of one type.
+  const of = (type) => lvls.flatMap((l) => l.elements.filter((e) => e.type === type).map((e) => [e, l]));
   const live = ctx.mode === "live" && !ghost;
   const out = [];
   // Furniture, stairs, balconies and openings are drawn on top of the rooms.
   const onTop = new Set(["furniture", "stairs", "balcony", "opening"]);
-  out.push(of("shape").filter((e) => !onTop.has(e.kind)).map((e) => shapeSvg(ctx, e, ghost, level)).join(""));
-  out.push(of("room").map((e) => roomSvg(ctx, e, ghost)).join(""));
-  out.push(of("shape").filter((e) => onTop.has(e.kind)).map((e) => shapeSvg(ctx, e, ghost, level)).join(""));
-  if (live && level.kind !== "roof") out.push(shadowsSvg(ctx, level));
-  const dev = ghost ? null : devicesSvg(ctx, level);
+  out.push(of("shape").filter(([e]) => !onTop.has(e.kind)).map(([e, l]) => shapeSvg(ctx, e, ghost, l)).join(""));
+  // Tree crowns lie under the rooms, so a plan with the garden keeps the rooms readable.
+  out.push(of("tree").map(([e]) => treeSvg(ctx, e, ghost)).join(""));
+  out.push(of("room").map(([e]) => roomSvg(ctx, e, ghost)).join(""));
+  out.push(of("shape").filter(([e]) => onTop.has(e.kind)).map(([e, l]) => shapeSvg(ctx, e, ghost, l)).join(""));
+  if (live) for (const l of lvls) if (l.kind !== "roof") out.push(shadowsSvg(ctx, l));
+  const devs = ghost ? [] : lvls.map((l) => devicesSvg(ctx, l)).filter(Boolean);
   if (live && ctx.night) {
     const v = ctx.view;
     out.push(
       `<rect class="dt-night" x="${r1(v.minX)}" y="${r1(v.minY)}" width="${r1(v.maxX - v.minX)}" height="${r1(v.maxY - v.minY)}"/>`
     );
   }
-  if (dev) out.push(`<g class="dt-glows">${dev.glows}</g>`);
-  out.push(of("tree").map((e) => treeSvg(ctx, e, ghost)).join(""));
-  out.push(of("wall").map((e) => wallSvg(ctx, level, e, ghost)).join(""));
-  out.push(of("column").map((e) => columnSvg(ctx, e, ghost)).join(""));
-  out.push(of("window").map((e) => windowSvg(ctx, level, e, ghost)).join(""));
-  out.push(of("door").map((e) => doorSvg(ctx, level, e, ghost)).join(""));
-  const roofs = of("roof").map((e) => roofSvg(ctx, e, ghost)).join("");
-  if (roofs) out.push(`<g class="dt-roofs${level.kind === "roof" ? "" : " faint"}">${roofs}</g>`);
-  out.push(of("pv").map((e) => pvSvg(ctx, level, e, ghost)).join(""));
-  out.push(of("line").map((e) => lineSvg(ctx, e, ghost)).join(""));
-  if (dev) out.push(`<g class="dt-effects">${dev.effects}</g>`);
+  if (devs.length) out.push(`<g class="dt-glows">${devs.map((d) => d.glows).join("")}</g>`);
+  out.push(of("wall").map(([e, l]) => wallSvg(ctx, l, e, ghost)).join(""));
+  out.push(of("column").map(([e]) => columnSvg(ctx, e, ghost)).join(""));
+  out.push(of("window").map(([e, l]) => windowSvg(ctx, l, e, ghost)).join(""));
+  out.push(of("door").map(([e, l]) => doorSvg(ctx, l, e, ghost)).join(""));
+  for (const l of lvls) {
+    const roofs = l.elements.filter((e) => e.type === "roof").map((e) => roofSvg(ctx, e, ghost)).join("");
+    if (roofs) out.push(`<g class="dt-roofs${l.kind === "roof" ? "" : " faint"}">${roofs}</g>`);
+  }
+  out.push(of("pv").map(([e, l]) => pvSvg(ctx, l, e, ghost)).join(""));
+  out.push(of("line").map(([e]) => lineSvg(ctx, e, ghost)).join(""));
+  if (devs.length) out.push(`<g class="dt-effects">${devs.map((d) => d.effects).join("")}</g>`);
   out.push(
     of("label")
       .map(
-        (e) =>
+        ([e]) =>
           `<text class="dt-label free${ctx.selectedId === e.id ? " sel" : ""}" data-id="${ghost ? "" : e.id}" x="${r1(e.x)}" y="${r1(e.y)}" style="font-size:${r1(e.size || 30)}px">${esc(e.text)}</text>`
       )
       .join("")
   );
-  if (!ghost) out.push(of("room").map((e) => roomLabel(ctx, e)).join(""));
-  if (dev) out.push(dev.markers);
+  if (!ghost) out.push(of("room").map(([e]) => roomLabel(ctx, e)).join(""));
+  for (const d of devs) out.push(d.markers);
   return out.join("");
 }
 
@@ -783,8 +793,14 @@ export function renderPlan(ctx) {
   const parts = [];
   if (ctx.mode === "edit") parts.push(gridSvg(ctx));
   if (ctx.mode === "edit" || level.background?.show_live) parts.push(backgroundSvg(level));
-  for (const under of ghostLevels(level, ctx.levels)) parts.push(`<g class="dt-ghost">${levelLayers(ctx, under, true)}</g>`);
-  parts.push(levelLayers(ctx, level, false));
+  // The live plan shows a whole storey (garden, ground floor, garage) as one level;
+  // the editor shows the other levels of the storey dimmed.
+  const mates = ctx.mode === "live" ? storeyLevels(level, ctx.levels) : [level];
+  const mateIds = new Set(mates.map((l) => l.id));
+  for (const under of ghostLevels(level, ctx.levels)) {
+    if (!mateIds.has(under.id)) parts.push(`<g class="dt-ghost">${levelLayers(ctx, under, true)}</g>`);
+  }
+  parts.push(levelLayers(ctx, mates, false));
   if (ctx.mode === "edit") parts.push(editOverlay(ctx));
   return `<defs>${ctx.defs.join("")}</defs>${parts.join("")}`;
 }
