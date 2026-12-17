@@ -22,6 +22,7 @@ A custom integration that adds a sidebar panel to Home Assistant. You draw your 
 - Sun and moon are placed from `sun.sun` and the home location, including the moon phase. The sun lights the day, moonlight the night, both with shadows; lamps cast light through windows and doors.
 - Weather from a `weather.*` entity: clouds, rain, snow (snow lies only on roofs, lawn, trees and hedges), hail, fog, thunderstorms and wind.
 - A dashboard card shows the house in 3D or as a plan from a preset view: overview, from above, or from one side.
+- Phones, watches and tags located by the BLE-Loc integration move live through the plan and the 3D view, each with its accuracy circle.
 
 The panel follows the Home Assistant UI. It uses the app toolbar, view tabs, Material Design Icons, `ha-form` with the entity, area and floor selectors, the theme and state colours, the more-info dialog and HA's notifications. Light and dark themes work without extra settings.
 
@@ -137,6 +138,15 @@ The sun and moon use the home location from *Settings → System → General*. N
 - Tapping a lamp or switch toggles it; other devices open Home Assistant's details dialog. A long press always opens the details dialog. You can change this per device.
 - Labels that would overlap are hidden. Room names have priority over values.
 
+### BLE-Loc
+
+BLE-Loc (domain `bleloc`) locates phones, watches and Bluetooth tags in the house. When both integrations are installed, the devices it locates appear in Digital Twin automatically; there is nothing to set up. BLE-Loc takes its floor plans from Digital Twin, so its positions use the levels and coordinates of your layout.
+
+- **Plan**: a purple marker with the device's icon and name, and a translucent circle for the accuracy. Devices not seen for a while are drawn grey and dashed.
+- **3D**: a pin 1.2 m above the floor of its level and the accuracy as a disc on the floor. Devices move smoothly between updates.
+- A device appears on the storey of its level. Tapping it opens the details dialog of its tracker entity.
+- The markers are not part of the layout and do not show in the editor. *BLE-Loc devices* switches them off: the marker button in the plan's toolbar or the switch in the 3D options. Both appear only when BLE-Loc is installed.
+
 ### Dashboard card
 
 The integration adds the card *Digital Twin* to every dashboard. It shows the house in 3D or as a plan, from a preset view:
@@ -156,6 +166,7 @@ level: Erdgeschoss  # optional: 3D shows this storey and everything below it; th
 | `zoom` | Above 1 comes closer, below 1 moves away. |
 | `roof`, `trees` | `on` or `off`. Automatic hides both when you look down at one level. |
 | `cut`, `explode`, `labels`, `underground` | As in the 3D view of the panel. |
+| `bleloc` | `false` hides the devices located by BLE-Loc. Shown by default when BLE-Loc is installed. |
 | `interactive` | `true` lets you turn and zoom the view. Off by default, so the page scrolls normally. |
 | `auto_rotate` | `true` turns the house slowly. |
 | `height` | For example `400px`. Without it the card is 16:10, or as large as its place in a sections dashboard. |
@@ -174,10 +185,15 @@ The layout is stored in `.storage/digital_twin` and is part of every Home Assist
 # Preview without Home Assistant: a simulated instance with the demo house
 python3 -m http.server 8765
 open "http://127.0.0.1:8765/dev/index.html?demo=1&sim=1"   # also: view=3d|edit, dark=1, night=1
+# The preview simulates BLE-Loc with devices walking through the demo house;
+# bleloc=0 simulates Home Assistant without BLE-Loc, blestill=1 stops the devices.
 
 # Backend tests
 pip install pytest-homeassistant-custom-component
 pytest
+
+# Frontend unit tests (Node 22 or newer)
+node --test tests/frontend/*.test.mjs
 
 # Rebuild the bundled three.js after using new THREE.* classes in render3d.js
 scripts/build-vendor.sh
@@ -197,6 +213,7 @@ The frontend is plain JavaScript modules without a build step:
 | `glyphs.js` | Device states, icons and effects |
 | `inspector.js` | `ha-form` schemas for the property panel |
 | `model.js` | Data model, geometry, entity helpers |
+| `bleloc.js` | Devices located by BLE-Loc: subscription, storeys, plan markers |
 
 ## Licence
 

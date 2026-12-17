@@ -4,6 +4,7 @@
 //   view: 3d                 # or plan
 //   preset: top              # overview, top, north, east, south, west
 //   level: Erdgeschoss       # name or id: 3D shows up to this storey, the plan shows this level
+//   bleloc: false            # hide the devices located by BLE-Loc (shown by default)
 //
 // Loaded on every dashboard by the integration (frontend extra module).
 
@@ -13,6 +14,7 @@ import { STATIC_DEFS, renderPlan } from "./render2d.js";
 import { skyState } from "./astro.js";
 import { weatherState } from "./weather.js";
 import { isImperial } from "./units.js";
+import { bleDevicesOnStorey, placeBleDevices, subscribeBleloc, unsubscribeBleloc, updateBlelocLayer } from "./bleloc.js";
 
 const PANEL_PATH = "/digital-twin";
 
@@ -64,6 +66,9 @@ class DigitalTwinCard extends HTMLElement {
     this._twin = null;
     this._visible = true;
     this._connected = false;
+    this._bleRaw = [];
+    this._bleOk = false;
+    this._bleSub = null;
   }
 
   // ------------------------------------------------------------ Lovelace API
@@ -110,6 +115,7 @@ class DigitalTwinCard extends HTMLElement {
           name: "",
           schema: [
             { name: "labels", selector: { boolean: {} } },
+            { name: "bleloc", selector: { boolean: {} }, default: true },
             { name: "interactive", selector: { boolean: {} } },
             { name: "auto_rotate", selector: { boolean: {} } },
             { name: "hide_open_button", selector: { boolean: {} } },
@@ -128,6 +134,7 @@ class DigitalTwinCard extends HTMLElement {
           height: "Height",
           elevation: "Camera angle",
           labels: "Room labels",
+          bleloc: "BLE-Loc devices",
           interactive: "Turn and zoom with the mouse",
           auto_rotate: "Rotate slowly",
           hide_open_button: "Hide the button that opens the panel",
@@ -139,6 +146,7 @@ class DigitalTwinCard extends HTMLElement {
           elevation: "Empty: the preset's angle. 90° looks straight down.",
           roof: "Automatic hides the roof when you look at a level from above.",
           trees: "Automatic hides the trees when you look at a level from above.",
+          bleloc: "Devices located by the BLE-Loc integration, when it is installed.",
         })[s.name],
     };
   }
@@ -180,7 +188,10 @@ class DigitalTwinCard extends HTMLElement {
     });
     this._io.observe(this);
     this._render();
-    if (this._hass && this._twinConfig) this._show();
+    if (this._hass && this._twinConfig) {
+      this._show();
+      this._subscribeBleloc();
+    }
   }
 
   disconnectedCallback() {
@@ -202,6 +213,7 @@ class DigitalTwinCard extends HTMLElement {
     }
     this._render();
     this._show();
+    this._subscribeBleloc();
     try {
       this._unsub = await this._hass.connection.subscribeMessage(
         async (ev) => {
@@ -257,8 +269,11 @@ class DigitalTwinCard extends HTMLElement {
         window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
       });
       this.$svg.addEventListener("click", (e) => {
+        const ble = e.target.closest?.("[data-ble-entity]")?.dataset.bleEntity;
+        if (ble) return this._moreInfo(ble);
         const id = e.target.closest?.("[data-id]")?.dataset.id;
         if (id) this._tap(id);
+        return undefined;
       });
       this._ro = new ResizeObserver(() => {
         if (this._config?.view === "plan") this._drawPlan(true);
@@ -284,10 +299,58 @@ class DigitalTwinCard extends HTMLElement {
       this._twin.dispose();
       this._twin = null;
     }
+    if (!this._connected) {
+      const sub = this._bleSub;
+      this._bleSub = null;
+      if (sub?.unsub) unsubscribeBleloc(sub.unsub);
+    }
     if (this._unsub && !this._connected) {
       this._unsub();
       this._unsub = null;
       this._hass = null;
+    }
+  }
+
+  // ------------------------------------------------------------ BLE-Loc
+
+  /** Devices located by BLE-Loc; nothing shows without it. Retried when the card is shown again. */
+  async _subscribeBleloc() {
+    if (this._bleSub || !this._hass || !this._connected || !this._twinConfig) return;
+    const token = {};
+    this._bleSub = token;
+    const unsub = await subscribeBleloc(this._hass, (devices) => this._onBleloc(devices));
+    if (this._bleSub !== token) {
+      unsubscribeBleloc(unsub);
+      return;
+    }
+    token.unsub = unsub;
+    this._bleOk = !!unsub;
+    if (!unsub) this._bleRaw = [];
+    this._onBleloc(this._bleRaw);
+  }
+
+  _bleOn() {
+    return this._bleOk && flag(this._config?.bleloc) !== false;
+  }
+
+  _blePlaced() {
+    return this._bleOn() && this._twinConfig ? placeBleDevices(this._bleRaw, this._twinConfig.levels) : [];
+  }
+
+  _onBleloc(devices) {
+    this._bleRaw = devices;
+    if (!this._twinConfig || !this._config) return;
+    if (this._twin) this._twin.setBleloc(this._blePlaced());
+    if (this._config.view !== "plan") return;
+    const layer = this.$svg?.querySelector(".dt-ble-layer");
+    const level = this._planLevel();
+    if (layer && level && this._vp && !this._raf) {
+      updateBlelocLayer(layer, bleDevicesOnStorey(this._blePlaced(), level, this._twinConfig.levels), 1 / this._vp.s);
+    } else if (this._bleOn() && !this._raf) {
+      this._raf = requestAnimationFrame(() => {
+        this._raf = null;
+        this._drawPlan();
+      });
     }
   }
 
@@ -317,6 +380,7 @@ class DigitalTwinCard extends HTMLElement {
       explode: c.explode ?? 0,
       labels: c.labels ?? true,
       underground: !!c.underground,
+      bleloc: flag(c.bleloc) !== false,
       trees,
       roomMode: c.room_mode || "auto",
     };
@@ -327,13 +391,17 @@ class DigitalTwinCard extends HTMLElement {
       if (!this._twin) {
         const mod = await import("./render3d.js");
         if (this._twin || !this._connected || this._config.view !== "3d") return;
-        this._twin = new mod.Twin3D(this.$host3d, { onTap: (id, o) => this._tap(id, o.long) });
+        this._twin = new mod.Twin3D(this.$host3d, {
+          onTap: (id, o) => this._tap(id, o.long),
+          onMoreInfo: (entityId) => this._moreInfo(entityId),
+        });
         this._viewKey = "";
       }
       const t = this._twin;
       t.setOptions(this._options3d());
       t.setConfig(this._twinConfig);
       t.setHass(this._hass);
+      t.setBleloc(this._blePlaced());
       t.resize();
       const c = this._config;
       t.controls.enabled = !!c.interactive;
@@ -432,6 +500,7 @@ class DigitalTwinCard extends HTMLElement {
       imperial: isImperial(hass, settings),
       sun: skyState(hass).sun,
       weather: settings.weather_fx !== false ? weatherState(hass, settings) : null,
+      bleloc: this._bleOn() ? bleDevicesOnStorey(this._blePlaced(), level, this._twinConfig.levels) : null,
     });
     this._prevAnim = next;
     this.$svg.innerHTML = `<defs>${STATIC_DEFS}</defs><g transform="translate(${vp.x},${vp.y}) scale(${vp.s})">${body}</g>`;
@@ -487,9 +556,13 @@ class DigitalTwinCard extends HTMLElement {
       const { entity, toggle } = tapTarget(this._hass, el, long);
       if (!entity) return;
       if (toggle) this._hass.callService("homeassistant", "toggle", { entity_id: entity });
-      else this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: entity }, bubbles: true, composed: true }));
+      else this._moreInfo(entity);
       return;
     }
+  }
+
+  _moreInfo(entityId) {
+    this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
   }
 }
 

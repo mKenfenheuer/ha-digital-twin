@@ -7,6 +7,7 @@ import { deviceInfo, defaultDeviceZ } from "./glyphs.js";
 import { moonPhasePath, skyState } from "./astro.js";
 import { weatherState } from "./weather.js";
 import { floorCanvas } from "./materials.js";
+import { BLELOC_COLOR } from "./bleloc.js";
 
 const floorTextures = new Map();
 function floorTexture(kind) {
@@ -347,11 +348,13 @@ function disposeTree(obj) {
 }
 
 export class Twin3D {
-  constructor(host, { onTap } = {}) {
+  constructor(host, { onTap, onMoreInfo } = {}) {
     this.host = host;
     this.onTap = onTap;
+    // Opens HA's more-info dialog for an entity (devices located by BLE-Loc).
+    this.onMoreInfo = onMoreInfo;
     // cut: 1 = whole house; lower values slice the house horizontally from the top down.
-    this.options = { explode: 0, cut: 1, showRoof: true, focusId: null, roomMode: "auto", labels: true, underground: false };
+    this.options = { explode: 0, cut: 1, showRoof: true, focusId: null, roomMode: "auto", labels: true, underground: false, bleloc: true };
     this.hass = null;
     this.config = null;
     this._buildKey = "";
@@ -415,6 +418,11 @@ export class Twin3D {
 
     this.root = new THREE.Group();
     this.scene.add(this.root);
+    // Devices located by BLE-Loc live outside the rebuilt scene: they only move.
+    this.bleRoot = new THREE.Group();
+    this.scene.add(this.bleRoot);
+    this._ble = new Map();
+    this._bleDevices = [];
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
@@ -454,6 +462,7 @@ export class Twin3D {
     this._rebuildIfNeeded();
     this._applyFocus();
     if (this.hass) this.setHass(this.hass);
+    this._syncBle();
   }
 
   setHass(hass) {
@@ -610,6 +619,9 @@ export class Twin3D {
     this._applySnow();
     this._shadowDirty = true;
     this._applyFocus();
+    // The rebuild removed every label; the BLE-Loc devices get theirs back.
+    for (const o of this._ble.values()) this._bleLabel(o);
+    this._syncBle();
     if (this.hass) this.setHass(this.hass);
     if (!this._fitted) this._fit();
   }
@@ -2696,6 +2708,7 @@ export class Twin3D {
     this.controls.update();
     if (this.hass && Date.now() - (this._skyT || 0) > 30000) this._updateSky(true);
     for (const a of this.animated) a(dt, t);
+    this._tickBle(dt);
     this._tickWeather(dt, t);
     // Shadow maps (sun, moon, lamps) are redrawn at most 4 times per second.
     if (this._shadowDirty && now - (this._shadowT || 0) > 250) {
@@ -2769,7 +2782,8 @@ export class Twin3D {
       }
       cand.push({ l, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, depth: v.z });
     }
-    const prio = (l) => (l.div.classList.contains("room") ? 3 : l.div.classList.contains("pv") ? 2 : 1);
+    // Devices located by BLE-Loc come first: they move, and a room name may give way to them.
+    const prio = (l) => (l.div.classList.contains("ble") ? 4 : l.div.classList.contains("room") ? 3 : l.div.classList.contains("pv") ? 2 : 1);
     cand.sort((a, b) => prio(b.l) - prio(a.l) || a.depth - b.depth);
     const placed = [];
     for (const c of cand) {
@@ -2813,7 +2827,139 @@ export class Twin3D {
       }
       return true;
     });
-    const hit = this.raycaster.intersectObjects(visible, false)[0];
+    const blePicks = [...this._ble.values()].filter((o) => o.group.visible && o.dev.entity_id).map((o) => o.pick);
+    const hit = this.raycaster.intersectObjects([...visible, ...blePicks], false)[0];
+    if (hit?.object.userData.bleId !== undefined) {
+      const o = this._ble.get(hit.object.userData.bleId);
+      if (o?.dev.entity_id && this.onMoreInfo) this.onMoreInfo(o.dev.entity_id);
+      return;
+    }
     if (hit && this.onTap) this.onTap(hit.object.userData.elementId, { long });
+  }
+
+  // ------------------------------------------------------------ BLE-Loc devices
+
+  /**
+   * Live positions of devices located by BLE-Loc (from placeBleDevices). Existing
+   * objects move to their new place; the scene is not rebuilt.
+   */
+  setBleloc(devices) {
+    this._bleDevices = Array.isArray(devices) ? devices : [];
+    this._syncBle();
+  }
+
+  _bleAssets() {
+    if (this._bleA) return this._bleA;
+    const mats = (hex) => {
+      const c = new THREE.Color(hex);
+      return {
+        head: new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.35, roughness: 0.4 }),
+        stick: new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 }),
+        disc: new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }),
+        ring: new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide }),
+      };
+    };
+    this._bleA = {
+      live: mats(BLELOC_COLOR),
+      stale: mats(0x9e9e9e),
+      head: new THREE.SphereGeometry(0.14, 24, 16),
+      // A thin stick from the floor up to the head (1 m, scaled to the head height).
+      stick: new THREE.CylinderGeometry(0.016, 0.016, 1, 8).translate(0, 0.5, 0),
+      disc: new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2),
+      ring: new THREE.RingGeometry(0.965, 1, 64).rotateX(-Math.PI / 2),
+      pick: new THREE.SphereGeometry(0.3, 8, 6),
+      pickMat: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+    };
+    return this._bleA;
+  }
+
+  _bleObject(dev) {
+    const A = this._bleAssets();
+    const HEAD = 1.2; // 120 cm above the floor of the level
+    const group = new THREE.Group();
+    const area = new THREE.Group();
+    const disc = new THREE.Mesh(A.disc, A.live.disc);
+    disc.position.y = 0.02;
+    const ring = new THREE.Mesh(A.ring, A.live.ring);
+    ring.position.y = 0.021;
+    area.add(disc, ring);
+    const stick = new THREE.Mesh(A.stick, A.live.stick);
+    stick.scale.y = HEAD;
+    const head = new THREE.Mesh(A.head, A.live.head);
+    head.position.y = HEAD;
+    const pick = new THREE.Mesh(A.pick, A.pickMat);
+    pick.position.y = HEAD;
+    pick.userData.bleId = dev.id;
+    group.add(area, stick, head, pick);
+    for (const m of [disc, ring]) m.renderOrder = 1;
+    const o = { group, area, disc, ring, stick, head, pick, dev, target: new THREE.Vector3(), radius: 0, fresh: true, labelPos: new THREE.Vector3(0, HEAD + 0.2, 0), label: null };
+    this._bleLabel(o);
+    return o;
+  }
+
+  _bleLabel(o) {
+    o.label = this._label(o.group, o.labelPos, () => esc(o.dev.name), `ble${o.dev.stale ? " stale" : ""}`);
+  }
+
+  _syncBle() {
+    const show = this.options.bleloc !== false;
+    const levels = new Map((this.config?.levels || []).map((l) => [l.id, l]));
+    const storey = this._storey || new Map();
+    const focus = this.options.focusId && storey.has(this.options.focusId) ? storey.get(this.options.focusId) : Infinity;
+    const seen = new Set();
+    const A = this._bleAssets();
+    for (const dev of this._bleDevices) {
+      const level = levels.get(dev.level?.id);
+      if (!level) continue;
+      seen.add(dev.id);
+      let o = this._ble.get(dev.id);
+      if (!o) {
+        o = this._bleObject(dev);
+        this._ble.set(dev.id, o);
+        this.bleRoot.add(o.group);
+      }
+      const wasStale = o.dev.stale;
+      o.dev = dev;
+      const si = storey.get(level.id) ?? dev.storey ?? 0;
+      const elev = level.elevation || 0;
+      const cut = level.kind !== "garden" && elev >= (this._cutE ?? Infinity);
+      o.group.visible = show && si <= focus && !cut;
+      o.target.set(dev.x * S, (elev + (this.options.explode || 0) * si) * S, dev.y * S);
+      o.radius = Math.max(0, dev.accuracy || 0) * S;
+      const m = dev.stale ? A.stale : A.live;
+      o.disc.material = m.disc;
+      o.ring.material = m.ring;
+      o.stick.material = m.stick;
+      o.head.material = m.head;
+      if (wasStale !== dev.stale && o.label) o.label.div.classList.toggle("stale", !!dev.stale);
+      if (o.fresh) {
+        o.fresh = false;
+        o.group.position.copy(o.target);
+        o.area.scale.set(o.radius || 1, 1, o.radius || 1);
+      }
+      o.area.visible = o.radius > 0;
+    }
+    for (const [id, o] of this._ble) {
+      if (seen.has(id)) continue;
+      this.bleRoot.remove(o.group);
+      if (o.label) {
+        o.label.div.remove();
+        this.labels = this.labels.filter((l) => l !== o.label);
+      }
+      this._ble.delete(id);
+    }
+  }
+
+  /** Glide towards the latest position (BLE-Loc sends at most two updates per second). */
+  _tickBle(dt) {
+    if (!this._ble.size) return;
+    const k = 1 - Math.exp(-dt * 4);
+    for (const o of this._ble.values()) {
+      o.group.position.lerp(o.target, k);
+      if (o.radius > 0) {
+        const s = o.area.scale.x + (o.radius - o.area.scale.x) * k;
+        o.area.scale.set(s, 1, s);
+      }
+    }
   }
 }

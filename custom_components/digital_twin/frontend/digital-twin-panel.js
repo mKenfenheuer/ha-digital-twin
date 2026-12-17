@@ -47,6 +47,7 @@ import * as I from "./icons.js";
 import { moonPhasePath, skyState } from "./astro.js";
 import { weatherState } from "./weather.js";
 import { formatLength, isImperial, parseLength } from "./units.js";
+import { bleDevicesOnStorey, placeBleDevices, subscribeBleloc, unsubscribeBleloc, updateBlelocLayer } from "./bleloc.js";
 
 const tile = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 const RAIN_TILE = tile(
@@ -177,7 +178,8 @@ class DigitalTwinPanel extends HTMLElement {
     this._view = store.get("view", "plan");
     this._levelId = store.get("level", null);
     this._roomMode = store.get("roomMode", "auto");
-    this._opts3d = { explode: 0, cut: 1, showRoof: true, focusId: null, labels: true, ...store.get("opts3d", {}) };
+    // bleloc: devices located by BLE-Loc, in the plan and in 3D (shown only when BLE-Loc answers).
+    this._opts3d = { explode: 0, cut: 1, showRoof: true, focusId: null, labels: true, bleloc: true, ...store.get("opts3d", {}) };
     delete this._opts3d.wallFactor;
     this._toolOpts = { thickness: 20, shapeKind: "lawn", shapeMode: "rect", roofMode: "rect", rectWalls: true, ...store.get("toolOpts", {}) };
     this._tool = "select";
@@ -194,6 +196,9 @@ class DigitalTwinPanel extends HTMLElement {
     this._areas = {};
     this._floors = {};
     this._sideOpen = false;
+    this._bleRaw = [];
+    this._bleOk = false;
+    this._bleSub = null;
     this._onKey = this._onKey.bind(this);
     this._onBeforeUnload = (e) => {
       if (this._dirty()) {
@@ -237,6 +242,8 @@ class DigitalTwinPanel extends HTMLElement {
     window.addEventListener("keydown", this._onKey);
     window.addEventListener("beforeunload", this._onBeforeUnload);
     if (this._twin && this._view === "3d") this._twin.start();
+    // Opened again: BLE-Loc may have been installed meanwhile.
+    if (this._config) this._subscribeBleloc();
     // Sun, moon and shadows move with time even when no state changes.
     clearInterval(this._clock);
     this._clock = setInterval(() => {
@@ -251,6 +258,7 @@ class DigitalTwinPanel extends HTMLElement {
     window.removeEventListener("beforeunload", this._onBeforeUnload);
     if (this._twin) this._twin.stop();
     clearInterval(this._clock);
+    this._unsubscribeBleloc();
   }
 
   // ------------------------------------------------------------------ setup
@@ -336,6 +344,7 @@ class DigitalTwinPanel extends HTMLElement {
     }
     this._loadRegistries();
     this._subscribe();
+    this._subscribeBleloc();
   }
 
   async _loadRegistries() {
@@ -364,6 +373,66 @@ class DigitalTwinPanel extends HTMLElement {
     } catch (e) {
       /* older backend or no permission: live reload of layout is optional */
     }
+  }
+
+  /**
+   * Devices located by BLE-Loc. Without BLE-Loc (unknown command) or on an error the
+   * layer and its switch stay hidden; the next try is when the panel is opened again.
+   */
+  async _subscribeBleloc() {
+    if (this._bleSub || !this._hass || !this.isConnected) return;
+    const token = {};
+    this._bleSub = token;
+    const unsub = await subscribeBleloc(this._hass, (devices) => this._onBleloc(devices));
+    if (this._bleSub !== token) {
+      // Closed while subscribing.
+      unsubscribeBleloc(unsub);
+      return;
+    }
+    token.unsub = unsub;
+    if (!!unsub !== this._bleOk) {
+      this._bleOk = !!unsub;
+      if (!unsub) this._bleRaw = [];
+      this._renderHeader();
+      this._renderOverlay();
+      this._scheduleDraw();
+      if (this._twin) this._twin.setBleloc(this._blePlaced());
+    }
+  }
+
+  _unsubscribeBleloc() {
+    const sub = this._bleSub;
+    this._bleSub = null;
+    if (sub?.unsub) unsubscribeBleloc(sub.unsub);
+  }
+
+  _onBleloc(devices) {
+    this._bleRaw = devices;
+    if (!this._config) return;
+    const placed = this._blePlaced();
+    // The 3D view keeps its objects up to date even while hidden.
+    if (this._twin) this._twin.setBleloc(placed);
+    if (this._view !== "plan" || !this._opts3d.bleloc) return;
+    const level = this._level();
+    const layer = this.$svg.querySelector(".dt-ble-layer");
+    if (layer && level && !this._raf) {
+      // Only the markers move; the rest of the plan is not redrawn.
+      updateBlelocLayer(layer, bleDevicesOnStorey(placed, level, this._config.levels), 1 / this._viewport(level).s);
+    } else {
+      this._scheduleDraw();
+    }
+  }
+
+  _blePlaced() {
+    return this._bleOk && this._config ? placeBleDevices(this._bleRaw, this._config.levels) : [];
+  }
+
+  _setBleloc(on) {
+    this._opts3d.bleloc = on;
+    store.set("opts3d", this._opts3d);
+    if (this._twin) this._twin.setOptions({ bleloc: on });
+    this._renderHeader();
+    this._scheduleDraw();
   }
 
   async _onRemoteSave(revision) {
@@ -485,7 +554,13 @@ class DigitalTwinPanel extends HTMLElement {
         ${iconButton('data-menu="more"', I.mdiDotsVertical, "More")}
         <button class="ha-btn ${dirty ? "filled" : "text"} onbar" data-h="save" ${dirty ? "" : "disabled"} title="${dirty ? "Save" : "Saved"}">${svgIcon(I.mdiContentSave)}<span class="lbl">${dirty ? "Save" : "Saved"}</span></button>`;
     } else if (levels.length) {
-      actions = iconButton('data-menu="roommode"', I.mdiPaletteOutline, "Room colouring");
+      // The plan switches the BLE-Loc layer here; 3D has the switch in its layer card.
+      const ble = this._opts3d.bleloc;
+      const bleBtn =
+        v === "plan" && this._bleOk
+          ? iconButton(`data-action="bleloc-toggle" aria-pressed="${ble}"`, ble ? I.mdiMapMarkerRadius : I.mdiMapMarkerOff, ble ? "Hide BLE-Loc devices" : "Show BLE-Loc devices")
+          : "";
+      actions = bleBtn + iconButton('data-menu="roommode"', I.mdiPaletteOutline, "Room colouring");
     }
     this.$toolbar.innerHTML = `
       <ha-menu-button></ha-menu-button>
@@ -730,6 +805,7 @@ class DigitalTwinPanel extends HTMLElement {
           ${this._switch("showRoof", "Roof", o.showRoof)}
           ${this._switch("labels", "Labels", o.labels)}
           ${this._switch("underground", "Underground lines", o.underground)}
+          ${this._bleOk ? this._switch("bleloc", "BLE-Loc devices", o.bleloc) : ""}
         </div>
         <div class="fab">${iconButton('data-action="copy-card"', I.mdiContentCopy, "Copy this view as a dashboard card")}${iconButton('data-action="reset-camera"', I.mdiRestore, "Reset camera")}</div>`;
       if (this._error3d) {
@@ -995,6 +1071,7 @@ class DigitalTwinPanel extends HTMLElement {
       imperial: isImperial(this._hass, this._config.settings),
       sun: live ? this._skyNow().sun : null,
       weather: live ? this._weather : null,
+      bleloc: live && this._bleOk && this._opts3d.bleloc ? bleDevicesOnStorey(this._blePlaced(), level, this._config.levels) : null,
     });
     this._prevAnim = next;
     this.$svg.innerHTML = `<defs>${STATIC_DEFS}</defs><g transform="translate(${vp.x},${vp.y}) scale(${vp.s})">${body}</g>`;
@@ -1030,12 +1107,16 @@ class DigitalTwinPanel extends HTMLElement {
     try {
       if (!this._twin) {
         const mod = await import("./render3d.js");
-        this._twin = new mod.Twin3D(this.$host3d, { onTap: (id, o) => this._tap(id, o.long) });
+        this._twin = new mod.Twin3D(this.$host3d, {
+          onTap: (id, o) => this._tap(id, o.long),
+          onMoreInfo: (entityId) => this._moreInfo(entityId),
+        });
       }
       if (this._view !== "3d") return;
       this._twin.setOptions({ ...this._opts3d, roomMode: this._roomMode });
       this._twin.setConfig(this._config);
       this._twin.setHass(this._hass);
+      this._twin.setBleloc(this._blePlaced());
       this._twin.resize();
       this._twin.start();
     } catch (err) {
@@ -1319,6 +1400,8 @@ class DigitalTwinPanel extends HTMLElement {
       case "toggle-side":
         this._sideOpen = !this._sideOpen;
         return this._renderSide();
+      case "bleloc-toggle":
+        return this._setBleloc(!this._opts3d.bleloc);
       default:
         return undefined;
     }
@@ -1377,6 +1460,7 @@ class DigitalTwinPanel extends HTMLElement {
     if ((o.cut ?? 1) < 1) lines.push(`cut: ${o.cut}`);
     if (o.explode) lines.push(`explode: ${o.explode}`);
     if (!o.labels) lines.push("labels: false");
+    if (this._bleOk && !o.bleloc) lines.push("bleloc: false");
     lines.push("camera:", `  position: [${cam.position.join(", ")}]`, `  target: [${cam.target.join(", ")}]`);
     const text = lines.join("\n") + "\n";
     let ok = false;
@@ -1871,15 +1955,18 @@ class DigitalTwinPanel extends HTMLElement {
     const world = this._world(e);
     const idEl = target.closest?.("[data-id]");
     const id = idEl?.dataset.id || null;
-    const panStart = { kind: "pan", start: local, vp: { ...this._viewport(this._level()) }, moved: false, id };
+    // A device located by BLE-Loc (live plan only) opens the details of its tracker.
+    const ble = this._view === "edit" ? null : target.closest?.("[data-ble-entity]")?.dataset.bleEntity || null;
+    const panStart = { kind: "pan", start: local, vp: { ...this._viewport(this._level()) }, moved: false, id, ble };
 
     if (this._view !== "edit" || e.button === 1 || (e.button === 0 && e.altKey)) {
       this._drag = panStart;
-      if (this._view !== "edit" && id) {
+      if (this._view !== "edit" && (id || ble)) {
         this._longTimer = setTimeout(() => {
           if (this._drag && !this._drag.moved) {
             this._drag.longFired = true;
-            this._tap(id, true);
+            if (ble) this._moreInfo(ble);
+            else this._tap(id, true);
           }
         }, 550);
       }
@@ -2098,7 +2185,8 @@ class DigitalTwinPanel extends HTMLElement {
     if (drag.kind === "pan") {
       if (drag.moved || drag.longFired) return;
       if (this._view !== "edit") {
-        if (drag.id) this._tap(drag.id);
+        if (drag.ble) this._moreInfo(drag.ble);
+        else if (drag.id) this._tap(drag.id);
         return;
       }
       if (drag.clickTool) this._toolClick(drag.clickTool, e);

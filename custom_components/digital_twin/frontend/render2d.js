@@ -8,6 +8,7 @@
 //   night,          // sun below horizon
 //   selectedId, draft, preview, view: {minX,minY,maxX,maxY},
 //   prev, next,     // Maps of element id -> open fraction, used for animations
+//   bleloc,         // live plan: BLE-Loc devices on this storey (see bleloc.js), or null
 // }
 
 import {
@@ -48,6 +49,7 @@ export { gableRidge };
 import { deviceInfo, effectsSvg, glowSvg, markerSvg } from "./glyphs.js";
 import { floorPatternDefs } from "./materials.js";
 import { formatLength } from "./units.js";
+import { blelocLayerSvg } from "./bleloc.js";
 
 // JPEG data URLs are expensive to build, so pattern defs are cached by material set.
 let floorDefsCache = { key: "", defs: "" };
@@ -800,6 +802,8 @@ export function renderPlan(ctx) {
     if (!mateIds.has(under.id)) parts.push(`<g class="dt-ghost">${levelLayers(ctx, under, true)}</g>`);
   }
   parts.push(levelLayers(ctx, mates, false));
+  // Devices located by BLE-Loc: above rooms, walls and markers; not in the editor.
+  if (ctx.mode === "live" && Array.isArray(ctx.bleloc)) parts.push(blelocLayerSvg(ctx.bleloc, ctx.px));
   if (ctx.mode === "edit") parts.push(editOverlay(ctx));
   return `<defs>${ctx.defs.join("")}</defs>${parts.join("")}`;
 }

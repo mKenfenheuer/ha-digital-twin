@@ -35,7 +35,9 @@
   // Simulated Home Assistant for developing the panel without a real instance.
   // Query parameters: demo=1 (load the demo house), sim=1 (random state changes),
   // dark=1, view=plan|3d|edit, night=1, weather=<HA condition>, wind=<km/h>,
-  // cards=<JSON list of dashboard card configs> (shows cards instead of the panel).
+  // cards=<JSON list of dashboard card configs> (shows cards instead of the panel),
+  // bleloc=0 (no BLE-Loc installed: bleloc/twin/subscribe is an unknown command),
+  // blestill=1 (BLE-Loc devices stand still, for screenshots).
   import "../custom_components/digital_twin/frontend/digital-twin-panel.js";
   import "../custom_components/digital_twin/frontend/digital-twin-card.js";
   import { buildDemo } from "../custom_components/digital_twin/frontend/demo.js";
@@ -182,8 +184,56 @@
       const st = states[eid];
       if (service === "toggle" && st) setState(eid, st.state === "on" ? "off" : "on");
     },
-    connection: { subscribeMessage: async (cb) => (subs.add(cb), () => subs.delete(cb)) },
+    connection: {
+      subscribeMessage: async (cb, msg) => {
+        if (msg?.type === "bleloc/twin/subscribe") return blelocMock(cb);
+        subs.add(cb);
+        return () => subs.delete(cb);
+      },
+    },
   });
+
+  // Simulated BLE-Loc: devices walking through the demo house (bleloc/twin/subscribe).
+  // Positions are in cm in the layout's own coordinates, per level, like the real one.
+  function blelocMock(cb) {
+    if (q.get("bleloc") === "0") throw { code: "unknown_command", message: "Unknown command." };
+    const levelId = (name) => stored.levels.find((l) => l.name === name)?.id || null;
+    const along = (pts, d) => {
+      const segs = pts.map((p, i) => [p, pts[(i + 1) % pts.length]]);
+      const total = segs.reduce((s, [a, b]) => s + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+      let rest = ((d % total) + total) % total;
+      for (const [a, b] of segs) {
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (rest <= len) return [a[0] + ((b[0] - a[0]) * rest) / len, a[1] + ((b[1] - a[1]) * rest) / len];
+        rest -= len;
+      }
+      return pts[0];
+    };
+    const roomAt = (lvl, [x, y]) => stored.levels.find((l) => l.id === lvl)?.elements.find((e) => e.type === "room" && e.points && x >= Math.min(...e.points.map((p) => p[0])) && x <= Math.max(...e.points.map((p) => p[0])) && y >= Math.min(...e.points.map((p) => p[1])) && y <= Math.max(...e.points.map((p) => p[1])))?.name || null;
+    const walkers = [
+      { id: "iphone-max", name: "iPhone Max", icon: "mdi:cellphone", person: "Max", kind: "phone", level: "Ground floor", speed: 70, start: 0,
+        path: [[180, 240], [560, 200], [960, 380], [960, 140], [560, 640], [230, 720]] },
+      { id: "watch-anna", name: "Watch Anna", icon: "mdi:watch-variant", person: "Anna", kind: "watch", level: "Upper floor", speed: 45, start: 300,
+        path: [[260, 300], [560, 420], [900, 260], [1000, 640], [560, 700]] },
+    ];
+    const t0 = performance.now();
+    const send = () => {
+      const s = q.get("blestill") ? 9 : (performance.now() - t0) / 1000;
+      const devices = walkers.map((w, i) => {
+        const level_id = levelId(w.level);
+        const [x, y] = along(w.path, w.start + s * w.speed);
+        return { id: w.id, name: w.name, icon: w.icon, person: w.person, entity_id: `device_tracker.ble_loc_${w.id.replace(/-/g, "_")}`, level_id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, accuracy: Math.round(110 + 50 * Math.sin(s / 2 + i)), room: roomAt(level_id, [x, y]), kind: w.kind, stale: false };
+      });
+      // Not seen for a while: drawn dashed and grey. Not linked to an entity.
+      devices.push({ id: "keys", name: "Keys", icon: "mdi:key-variant", person: null, entity_id: null, level_id: levelId("Garden"), x: 380, y: -170, accuracy: 240, room: null, kind: "tag", stale: true });
+      // A level BLE-Loc knows but the layout does not: skipped.
+      devices.push({ id: "ghost", name: "Unknown level", icon: "mdi:tag", entity_id: null, level_id: "lvl_unknown", x: 0, y: 0, accuracy: 100, room: null, kind: "tag", stale: false });
+      cb({ devices });
+    };
+    setTimeout(send, 0);
+    const timer = setInterval(send, 500);
+    return () => clearInterval(timer);
+  }
 
   const cards = [];
   if (q.get("cards")) {

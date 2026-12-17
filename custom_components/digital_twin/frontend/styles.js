@@ -15,6 +15,8 @@ export const STYLES = `
   --dt-radius: var(--ha-card-border-radius, 12px);
   --dt-heat: var(--state-climate-heat-color, #ff8100);
   --dt-cool: var(--state-climate-cool-color, #2b9af9);
+  /* Devices located by BLE-Loc, in BLE-Loc's device colour. */
+  --dt-bleloc: var(--bleloc-device-color, #ab47bc);
   --dt-floor: #ece7df;
   --dt-wall: #3f3f46;
   --dt-plan-bg: var(--secondary-background-color, #f4f3f0);
@@ -109,6 +111,8 @@ header { flex: none; }
 }
 .dt3-label.room span { display: block; font-size: 11px; font-weight: 400; color: var(--dt-text2); }
 .dt3-label.free { background: transparent; box-shadow: none; }
+.dt3-label.ble { border-color: var(--dt-bleloc); }
+.dt3-label.ble.stale { border-style: dashed; border-color: var(--dt-text2); color: var(--dt-text2); }
 
 /* tools: navigation-rail style */
 .tools {
@@ -365,6 +369,21 @@ input.switch, .switchrow input[type=checkbox] { width: 36px; height: 20px; accen
 .dt-dev.unbound .dt-dev-bg { stroke-dasharray: 3 3; }
 .dt-dev.unavail { opacity: .45; }
 .dt-dev.v-light.on .dt-dev-bg { filter: drop-shadow(0 0 5px var(--c)); }
+/* BLE-Loc devices: read-only live layer; markers glide between updates. */
+.dt-ble-layer { pointer-events: none; }
+.dt-ble-acc, .dt-ble { transition: transform .5s linear; }
+.dt-ble-acc circle { fill: color-mix(in srgb, var(--dt-bleloc) 16%, transparent); stroke: color-mix(in srgb, var(--dt-bleloc) 65%, transparent); transition: r .5s linear; }
+.dt-ble-acc.stale circle { fill: color-mix(in srgb, var(--dt-text2) 8%, transparent); stroke: color-mix(in srgb, var(--dt-text2) 60%, transparent); }
+.dt-ble { pointer-events: auto; }
+.dt-ble.linked { cursor: pointer; }
+.dt-ble-bg { fill: color-mix(in srgb, var(--dt-bleloc) 24%, var(--dt-card)); stroke: var(--dt-bleloc); stroke-width: 2; filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
+.dt-ble-icon { fill: var(--dt-bleloc); }
+.dt-ble .dt-ble-name rect { stroke: color-mix(in srgb, var(--dt-bleloc) 55%, transparent); }
+.dt-ble.stale { opacity: .8; }
+.dt-ble.stale .dt-ble-bg { fill: var(--dt-card); stroke: var(--dt-text2); stroke-dasharray: 4 3; filter: none; }
+.dt-ble.stale .dt-ble-icon { fill: var(--dt-text2); }
+.dt-ble.stale .dt-ble-name rect { stroke: var(--dt-divider); stroke-dasharray: 4 3; }
+@media (prefers-reduced-motion: reduce) { .dt-ble-acc, .dt-ble, .dt-ble-acc circle { transition: none; } }
 .dt-pill rect { fill: var(--dt-card); fill-opacity: .94; stroke: var(--dt-divider); stroke-width: 1; }
 .dt-pill text { fill: var(--dt-text); font-size: 10.5px; text-anchor: middle; font-weight: 500; }
 .dt-spin { animation: dt-spin 1s linear infinite; transform-origin: 0 0; }

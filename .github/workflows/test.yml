@@ -39,6 +39,8 @@ jobs:
             cp "$f" "/tmp/check/$(basename "${f%.js}").mjs"
             node --check "/tmp/check/$(basename "${f%.js}").mjs"
           done
+      - name: Unit tests of the frontend logic
+        run: node --test tests/frontend/*.test.mjs
       - name: Bundled three.js exports everything render3d.js uses
         run: |
           cd custom_components/digital_twin/frontend
